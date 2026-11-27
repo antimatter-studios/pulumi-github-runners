@@ -117,6 +117,8 @@ type PoolArgs struct {
 	GateClaim     *PoolGateClaim     `pulumi:"gateClaim,optional"`
 
 	ListenerScrapeAnnotations *bool `pulumi:"listenerScrapeAnnotations,optional"`
+	ListenerPriorityClassName *string             `pulumi:"listenerPriorityClassName,optional"`
+	ListenerResources         *ContainerResources `pulumi:"listenerResources,optional"`
 }
 
 // PoolGateClaim has every job claim its runner-gate reservation before its first step. Exactly one
@@ -204,6 +206,8 @@ func (a *PoolArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.ListenerScrapeAnnotations, "Put prometheus.io/scrape, port and path annotations on the pool's listener pod, for a scraper that discovers pods by them. Default false. Needs the Controller's listener metrics.")
 	an.Describe(&a.Slots, "Take one of the node's runner slots per runner pod, so runners are placed only where the node's load leaves room. Off unless enabled.")
 	an.Describe(&a.GateClaim, "Claim each job's runner-gate reservation through the cluster's gate agent, after the fork check and before hook.script. A gate that cannot be reached lets the job run; an expired reservation fails it. Off unless set.")
+	an.Describe(&a.ListenerPriorityClassName, "The PriorityClass of the pool's listener pod, which ARC's controller runs to take the pool's jobs, e.g. a high one so runners cannot starve it. Default: none. The class must exist.")
+	an.Describe(&a.ListenerResources, "The listener container's requests and limits. Default: none.")
 }
 
 func (c *PoolGateClaim) Annotate(an infer.Annotator) {
