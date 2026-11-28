@@ -1,5 +1,27 @@
 import * as pulumi from "@pulumi/pulumi";
 import * as inputs from "../types/input";
+export interface ActionsCacheArgs {
+    /**
+     * The cache server image (falcondev-oss/github-actions-cache-server 10 or later), pinned by digest. Default: 10.0.2.
+     */
+    image?: string;
+    /**
+     * The cache server pod's PriorityClass. Default: none. The class must exist.
+     */
+    priorityClassName?: string;
+    /**
+     * The cache volume's size. Default 50Gi. The server keeps finalized entries under 90% of it (CACHE_MAX_SIZE_BYTES), evicting the least recently used first; local-path does not enforce the volume's size, so this is the limit.
+     */
+    size?: string;
+    /**
+     * The cache volume's StorageClass. Default: the cluster's default class.
+     */
+    storageClassName?: string;
+    /**
+     * How long an entry nobody saves or restores stays, e.g. 168h (GitHub's 7 days). Default 720h. Whole hours; 0 keeps entries until the size evicts them.
+     */
+    ttl?: string;
+}
 export interface ContainerResourcesArgs {
     /**
      * CPU limit. Default: none.
@@ -39,6 +61,32 @@ export interface ControllerMonitoringArgs {
      * Put prometheus.io/scrape, port and path annotations on the controller pod, for a scraper that discovers pods by them. The listeners' annotations are each Pool's listenerScrapeAnnotations.
      */
     scrapeAnnotations?: boolean;
+}
+export interface CratesMirrorArgs {
+    /**
+     * The nginx image, 1.27.3 or later, pinned by digest. Default: nginx-unprivileged 1.30.8 from GHCR. It must run as UID 101 and listen as nginx's unprivileged build does.
+     */
+    image?: string;
+    /**
+     * How long the index's answer for a crate is used before crates.io is asked again, e.g. 1m. Default 1m. Past it the cached answer is still served while nginx refreshes it, so a version published within the TTL can be missing for one more job.
+     */
+    indexTtl?: string;
+    /**
+     * The mirror pod's PriorityClass. Default: none. The class must exist.
+     */
+    priorityClassName?: string;
+    /**
+     * The cache volume's size. Default 20Gi. nginx keeps the cache under 90% of it, evicting the least recently used crate first. Whether the volume is held to its size is the StorageClass's business: local-path does not enforce it.
+     */
+    size?: string;
+    /**
+     * The cache volume's StorageClass. Default: the cluster's default class.
+     */
+    storageClassName?: string;
+    /**
+     * How long a crate file nobody downloads stays cached, counted from its last download, e.g. 720h. Default 720h.
+     */
+    ttl?: string;
 }
 export interface DeviceOfferArgs {
     count?: number;
@@ -180,6 +228,22 @@ export interface PodResourcesArgs {
     cpuRequest?: string;
     memoryLimit?: string;
     memoryRequest?: string;
+}
+export interface PoolActionsCacheArgs {
+    /**
+     * The namespace of the Controller that runs the cache server. Default arc-systems.
+     */
+    namespace?: string;
+}
+export interface PoolCratesMirrorArgs {
+    /**
+     * The mirror's CA certificate (PEM): the Controller's cratesMirrorCaCertificate output.
+     */
+    caCertificate: pulumi.Input<string>;
+    /**
+     * The namespace of the Controller that runs the mirror. Default arc-systems.
+     */
+    namespace?: string;
 }
 export interface PoolGateClaimArgs {
     /**

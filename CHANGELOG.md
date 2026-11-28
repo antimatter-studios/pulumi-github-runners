@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- `Controller.cratesMirror` and `Pool.cratesMirror`: a pull-through cache in the cluster for
+  crates.io (nginx in front of index.crates.io and static.crates.io), over HTTPS with the plugin's
+  own CA, so cargo gets HTTP/2. Each job's hook checks the mirror answers, then writes cargo's source
+  replacement into the runner's work directory, with `registry.default = "crates-io"` so
+  `cargo publish` still goes to crates.io. On the Ryzen, `cargo fetch` of a 1011-package lockfile in
+  a job took 4.4-6.3 s through the mirror against 5.9-8.7 s from crates.io. A mirror that does not
+  answer leaves cargo on crates.io.
+
+- `Controller.actionsCache` and `Pool.actionsCache`: a GitHub Actions cache server in the cluster
+  (falcondev-oss/github-actions-cache-server 10.0.2) for `actions/cache`, the `actions/setup-*`
+  caches and everything else on `@actions/cache`: shared across a repository's workflows and runs at
+  LAN speed, without GitHub's 10 GB a repository, and scoped per repository and branch as GitHub's
+  service is, by the job's signed runtime token. The runner pod patches `Runner.Worker.dll` so
+  `ACTIONS_RESULTS_URL` can be set, and each job's hook sets the server's URL when it answers;
+  otherwise caches and artifacts go to GitHub.
+
 - The default runner image now has Ruby (with bundler and headers) and lsof. fs-linux-test-harness
   boots its VM through `ruby scripts/qemu-artifacts.rb`, which calls lsof, and its smoke jobs on
   the Ryzen pools failed with `ruby: command not found` (run 46160731557). The image also gains

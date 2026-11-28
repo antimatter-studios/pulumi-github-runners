@@ -64,10 +64,12 @@ class Pool extends pulumi.ComponentResource {
             if (args?.scaleSetName === undefined && !opts.urn) {
                 throw new Error("Missing required property 'scaleSetName'");
             }
+            resourceInputs["actionsCache"] = args?.actionsCache;
             resourceInputs["app"] = args?.app;
             resourceInputs["configUrl"] = args?.configUrl;
             resourceInputs["cpuLimit"] = args?.cpuLimit;
             resourceInputs["cpuRequest"] = args?.cpuRequest;
+            resourceInputs["cratesMirror"] = args?.cratesMirror;
             resourceInputs["devices"] = args?.devices;
             resourceInputs["dockerMemoryLimit"] = args?.dockerMemoryLimit;
             resourceInputs["dockerMemoryRequest"] = args?.dockerMemoryRequest;

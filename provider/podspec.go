@@ -130,19 +130,35 @@ if (head !== null && head !== base) {
 JS
 `
 
+// hookSteps are the job-started hook's parts a pool has.
+type hookSteps struct {
+	rejectForks, claim, custom bool
+	// The namespaces of the Controller's crates mirror and actions cache, "" when the pool does not
+	// use them.
+	cratesMirror, actionsCache string
+}
+
 // jobStartedScript is the hook the runner calls: the fork check first, when the pool asks for it,
-// then the runner-gate claim, then the pool's own script. Any of them failing fails the job.
-func jobStartedScript(rejectForks, claim, custom bool) string {
+// then the runner-gate claim, then the caches, then the pool's own script. The fork check, the claim
+// and the pool's script failing fails the job; the caches never do.
+func jobStartedScript(s hookSteps) string {
 	var b strings.Builder
 	b.WriteString("#!/bin/bash\nset -euo pipefail\n")
-	if rejectForks {
+	if s.rejectForks {
 		b.WriteString(hooksDir + "/reject-forks.sh\n")
 	}
 	// After the fork check, so a refused job claims nothing.
-	if claim {
+	if s.claim {
 		b.WriteString(hooksDir + "/" + gateClaimFile + "\n")
 	}
-	if custom {
+	// Each cache step falls back to GitHub's service on its own; || true is for a broken one.
+	if s.cratesMirror != "" {
+		b.WriteString(hooksDir + "/" + cratesMirrorHookFile + " || true\n")
+	}
+	if s.actionsCache != "" {
+		b.WriteString(hooksDir + "/" + actionsCacheHookFile + " || true\n")
+	}
+	if s.custom {
 		b.WriteString(hooksDir + "/custom.sh\n")
 	}
 	return b.String()
@@ -150,26 +166,66 @@ func jobStartedScript(rejectForks, claim, custom bool) string {
 
 // hookFiles is the ConfigMap the hook directory is mounted from. claim adds the runner-gate claim.
 func hookFiles(h PoolHook, claim bool) (map[string]string, error) {
+	return poolHookFiles(h, hookSteps{claim: claim})
+}
+
+// reserved reports whether the plugin writes a hook file of this name itself, for these steps.
+func (s hookSteps) reserved(name string) bool {
+	switch name {
+	case jobStartedHook, "reject-forks.sh", "custom.sh":
+		return true
+	case gateClaimFile:
+		return s.claim
+	case cratesMirrorHookFile, cratesMirrorCAFile:
+		return s.cratesMirror != ""
+	case actionsCacheHookFile:
+		return s.actionsCache != ""
+	}
+	return false
+}
+
+// poolHookFiles is the hook directory for the given steps; rejectForks and custom come from h. The
+// crates mirror's CA file is not here: it is an Output, which NewPool adds.
+func poolHookFiles(h PoolHook, s hookSteps) (map[string]string, error) {
 	files := map[string]string{}
 	for name, content := range h.Files {
-		if name == jobStartedHook || name == "reject-forks.sh" || name == "custom.sh" || (claim && name == gateClaimFile) || !regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(name) {
+		if s.reserved(name) || !regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(name) {
 			return nil, fmt.Errorf("hook file %q: a reserved or invalid name", name)
 		}
 		files[name] = content
 	}
-	rejectForks := h.RejectForks == nil || *h.RejectForks
-	custom := h.Script != nil && *h.Script != ""
-	if rejectForks {
+	s.rejectForks = h.RejectForks == nil || *h.RejectForks
+	s.custom = h.Script != nil && *h.Script != ""
+	if s.rejectForks {
 		files["reject-forks.sh"] = rejectForksHook
 	}
-	if claim {
+	if s.claim {
 		files[gateClaimFile] = gateClaimHook
 	}
-	if custom {
+	if s.cratesMirror != "" {
+		files[cratesMirrorHookFile] = cratesMirrorHook(s.cratesMirror)
+	}
+	if s.actionsCache != "" {
+		files[actionsCacheHookFile] = actionsCacheHook(s.actionsCache)
+	}
+	if s.custom {
 		files["custom.sh"] = *h.Script
 	}
-	files[jobStartedHook] = jobStartedScript(rejectForks, claim, custom)
+	files[jobStartedHook] = jobStartedScript(s)
 	return files, nil
+}
+
+// poolHookSteps are the hook steps a pool's inputs ask for, but for rejectForks and custom, which
+// poolHookFiles reads from the hook.
+func poolHookSteps(a PoolArgs) hookSteps {
+	s := hookSteps{claim: a.GateClaim != nil}
+	if a.CratesMirror != nil {
+		s.cratesMirror = poolCratesMirrorNamespace(*a.CratesMirror)
+	}
+	if a.ActionsCache != nil {
+		s.actionsCache = poolActionsCacheNamespace(*a.ActionsCache)
+	}
+	return s
 }
 
 func podmanFiles(mirror *PoolRegistryMirror) map[string]string {
@@ -249,6 +305,11 @@ func podTemplate(a PoolArgs) map[string]any {
 	if a.GateClaim != nil {
 		env[gateClaimEnv] = gateClaimURL(*a.GateClaim)
 	}
+	// The patched runner no longer sets ACTIONS_RESULTS_URL, so the pod sets GitHub's own, which the
+	// job-started hook replaces with the cache server's for a job when the server answers.
+	if a.ActionsCache != nil {
+		env["ACTIONS_RESULTS_URL"] = githubResultsURL
+	}
 	// The pool's job defaults first, then the hook's own variables, then the runner's, which a pool
 	// must not override (the hook path, Docker's socket, the claim URL).
 	merged := map[string]string{}
@@ -277,6 +338,12 @@ func podTemplate(a PoolArgs) map[string]any {
 		runnerLimits[slot] = "1"
 	}
 
+	// The actions cache's runner patch, before the runner starts (actionscache.go).
+	runnerPatch := ""
+	if a.ActionsCache != nil {
+		runnerPatch = runnerPatchCommand()
+	}
+
 	runner := map[string]any{
 		"name":  "runner",
 		"image": orDefault(a.Image, DefaultRunnerImage),
@@ -284,7 +351,7 @@ func podTemplate(a PoolArgs) map[string]any {
 		// before podman created the socket ("dial unix /run/docker/docker.sock: no such file
 		// or directory"). The image's run.sh ignores RUNNER_WAIT_FOR_DOCKER_IN_SECONDS.
 		// Wait for the socket here as in homelab-server PR #161.
-		"command": []any{"sh", "-c", "for i in $(seq 1 120); do [ -S " + dockerSocketDir + "/docker.sock ] && break; sleep 0.5; done; exec /home/runner/run.sh"},
+		"command": []any{"sh", "-c", runnerPatch + "for i in $(seq 1 120); do [ -S " + dockerSocketDir + "/docker.sock ] && break; sleep 0.5; done; exec /home/runner/run.sh"},
 		"env":     envList(env),
 		// Memory too: reserve little, cap at the limit. When a node runs out, the kernel and kubelet
 		// kill whatever is furthest over its request, so a CI job dies before the cluster's services.
@@ -557,8 +624,20 @@ func checkPool(a PoolArgs) error {
 			return fmt.Errorf("pool %s: %w", a.ID, err)
 		}
 	}
+	hook := PoolHook{}
 	if a.Hook != nil {
-		if _, err := hookFiles(*a.Hook, a.GateClaim != nil); err != nil {
+		hook = *a.Hook
+	}
+	if _, err := poolHookFiles(hook, poolHookSteps(a)); err != nil {
+		return fmt.Errorf("pool %s: %w", a.ID, err)
+	}
+	if a.CratesMirror != nil {
+		if err := checkPoolCratesMirror(*a.CratesMirror); err != nil {
+			return fmt.Errorf("pool %s: %w", a.ID, err)
+		}
+	}
+	if a.ActionsCache != nil {
+		if err := checkPoolActionsCache(*a.ActionsCache); err != nil {
 			return fmt.Errorf("pool %s: %w", a.ID, err)
 		}
 	}

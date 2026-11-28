@@ -112,6 +112,8 @@ type PoolArgs struct {
 
 	PodmanImage    *string             `pulumi:"podmanImage,optional"`
 	RegistryMirror *PoolRegistryMirror `pulumi:"registryMirror,optional"`
+	CratesMirror   *PoolCratesMirror   `pulumi:"cratesMirror,optional"`
+	ActionsCache   *PoolActionsCache   `pulumi:"actionsCache,optional"`
 
 	CPURequest              *string       `pulumi:"cpuRequest,optional"`
 	CPULimit                *string       `pulumi:"cpuLimit,optional"`
@@ -218,6 +220,8 @@ func (a *PoolArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.MaxRunners, "Jobs at once. Default 2. With maxRunnersAgent enabled, only the value a new scale set starts at: the agent then owns it, and a later change here is not applied.")
 	an.Describe(&a.Image, "The runner image, pinned by digest. Default: the antimatter actions-runner image.")
 	an.Describe(&a.RegistryMirror, "Pull images from the mirrored registries through the Controller's registryMirror, falling back to each registry itself when the mirror cannot answer. With a networkPolicy, runners may reach the mirror's pods. Off unless set.")
+	an.Describe(&a.CratesMirror, "Fetch crates.io through the Controller's cratesMirror: each job's hook checks the mirror answers, then writes cargo's source replacement into the runner's work directory (/home/runner/_work/.cargo/config.toml), with registry.default = crates-io so cargo publish still goes to crates.io. A mirror that does not answer leaves cargo on crates.io. With a networkPolicy, runners may reach the mirror's pods. Off unless set.")
+	an.Describe(&a.ActionsCache, "Send the jobs' caches (actions/cache, actions/setup-* caching, anything on @actions/cache) to the Controller's actionsCache, which keeps each repository's caches to itself as GitHub does. The pod patches the runner so ACTIONS_RESULTS_URL can be set, and each job's hook sets the server's URL when it answers; otherwise caches and artifacts go to GitHub. With a networkPolicy, runners may reach the server's pods. Off unless set.")
 	an.Describe(&a.CPULimit, "The runner container's CPU limit. Defaults to no container CPU limit. A pod-level CPU limit takes precedence.")
 	an.Describe(&a.MemoryLimit, "The runner container's memory limit. Defaults to none. A pod-level memory limit takes precedence.")
 	an.Describe(&a.DockerMemoryRequest, "The Docker sidecar's memory request. Default 128Mi. Docker builds and job services run here, so with LimitedSwap this request is also what sizes the sidecar's swap.")

@@ -55,6 +55,8 @@ class Controller extends pulumi.ComponentResource {
         let resourceInputs = {};
         opts = opts || {};
         if (!opts.id) {
+            resourceInputs["actionsCache"] = args?.actionsCache;
+            resourceInputs["cratesMirror"] = args?.cratesMirror;
             resourceInputs["createNamespace"] = args?.createNamespace;
             resourceInputs["devicePluginImage"] = args?.devicePluginImage;
             resourceInputs["devices"] = args?.devices;
@@ -66,8 +68,10 @@ class Controller extends pulumi.ComponentResource {
             resourceInputs["registryMirror"] = args?.registryMirror;
             resourceInputs["resources"] = args?.resources;
             resourceInputs["version"] = args?.version;
+            resourceInputs["cratesMirrorCaCertificate"] = undefined /*out*/;
         }
         else {
+            resourceInputs["cratesMirrorCaCertificate"] = undefined /*out*/;
             resourceInputs["namespace"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);

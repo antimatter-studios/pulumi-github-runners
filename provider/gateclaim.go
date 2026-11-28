@@ -69,8 +69,8 @@ func checkGateClaim(c PoolGateClaim) error {
 }
 
 // poolNetworkPolicy is the pool's network policy, letting its runners reach the agent in
-// gateClaim.agentNamespace unless the policy names a namespace itself, and the registry mirror when
-// the pool pulls through one, whose address is private. Only for a pool with one.
+// gateClaim.agentNamespace unless the policy names a namespace itself, and the registry mirror, the
+// crates mirror and the actions cache when the pool uses them, whose addresses are private. Only for a pool with one.
 func poolNetworkPolicy(a PoolArgs) PoolNetworkPolicy {
 	n := *a.NetworkPolicy
 	if !givenString(n.GateAgentNamespace) && a.GateClaim != nil {
@@ -81,6 +81,20 @@ func poolNetworkPolicy(a PoolArgs) PoolNetworkPolicy {
 			NamespaceLabels: map[string]string{"kubernetes.io/metadata.name": poolMirrorNamespace(*a.RegistryMirror)},
 			// Every port: one per upstream, which only the Controller's list decides.
 			PodLabels: map[string]string{"app": registryMirrorName},
+		})
+	}
+	if a.CratesMirror != nil {
+		n.Allow = append(append([]NetworkAllow{}, n.Allow...), NetworkAllow{
+			NamespaceLabels: map[string]string{"kubernetes.io/metadata.name": poolCratesMirrorNamespace(*a.CratesMirror)},
+			PodLabels:       map[string]string{"app": cratesMirrorName},
+			Ports:           []int{cratesMirrorPort},
+		})
+	}
+	if a.ActionsCache != nil {
+		n.Allow = append(append([]NetworkAllow{}, n.Allow...), NetworkAllow{
+			NamespaceLabels: map[string]string{"kubernetes.io/metadata.name": poolActionsCacheNamespace(*a.ActionsCache)},
+			PodLabels:       map[string]string{"app": actionsCacheName},
+			Ports:           []int{actionsCachePort},
 		})
 	}
 	return n

@@ -96,7 +96,7 @@ func TestJobStartedRunsBothInOrder(t *testing.T) {
 	}
 	write("reject-forks.sh", "#!/bin/sh\necho forks >> "+log+"\n")
 	write("custom.sh", "#!/bin/sh\necho custom >> "+log+"\n")
-	write(jobStartedHook, strings.ReplaceAll(jobStartedScript(true, false, true), hooksDir, dir))
+	write(jobStartedHook, strings.ReplaceAll(jobStartedScript(hookSteps{rejectForks: true, custom: true}), hooksDir, dir))
 	if out, err := exec.Command("bash", filepath.Join(dir, jobStartedHook)).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}

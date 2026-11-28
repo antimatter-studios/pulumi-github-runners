@@ -25,6 +25,10 @@ export declare class Pool extends pulumi.ComponentResource {
  */
 export interface PoolArgs {
     /**
+     * Send the jobs' caches (actions/cache, actions/setup-* caching, anything on @actions/cache) to the Controller's actionsCache, which keeps each repository's caches to itself as GitHub does. The pod patches the runner so ACTIONS_RESULTS_URL can be set, and each job's hook sets the server's URL when it answers; otherwise caches and artifacts go to GitHub. With a networkPolicy, runners may reach the server's pods. Off unless set.
+     */
+    actionsCache?: inputs.PoolActionsCacheArgs;
+    /**
      * Recommended GitHub App credential for ARC and the optional runner group. Set exactly one of app or token. For runner group management, the App needs organisation Self-hosted runners: write.
      */
     app?: pulumi.Input<inputs.GitHubAppArgs | undefined>;
@@ -37,6 +41,10 @@ export interface PoolArgs {
      */
     cpuLimit?: string;
     cpuRequest?: string;
+    /**
+     * Fetch crates.io through the Controller's cratesMirror: each job's hook checks the mirror answers, then writes cargo's source replacement into the runner's work directory (/home/runner/_work/.cargo/config.toml), with registry.default = crates-io so cargo publish still goes to crates.io. A mirror that does not answer leaves cargo on crates.io. With a networkPolicy, runners may reach the mirror's pods. Off unless set.
+     */
+    cratesMirror?: inputs.PoolCratesMirrorArgs;
     /**
      * Device-plugin resources each runner pod gets, in both the runner and its Docker sidecar (so a pod takes the count twice), e.g. {"devic.es/fuse": "1"}.
      */

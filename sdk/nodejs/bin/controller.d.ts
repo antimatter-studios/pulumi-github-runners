@@ -9,6 +9,10 @@ export declare class Controller extends pulumi.ComponentResource {
      * when multiple copies of the Pulumi SDK have been loaded into the same process.
      */
     static isInstance(obj: any): obj is Controller;
+    /**
+     * The crates mirror's CA certificate (PEM), for each Pool's cratesMirror.caCertificate. Empty without cratesMirror.
+     */
+    readonly cratesMirrorCaCertificate: pulumi.Output<string>;
     readonly namespace: pulumi.Output<string>;
     /**
      * Create a Controller resource with the given unique name, arguments, and options.
@@ -23,6 +27,14 @@ export declare class Controller extends pulumi.ComponentResource {
  * The set of arguments for constructing a Controller resource.
  */
 export interface ControllerArgs {
+    /**
+     * A GitHub Actions cache server (falcondev-oss/github-actions-cache-server) in the controller's namespace, as the Service actions-cache:80, for pools with actionsCache set: caches stay in the cluster, shared across a repository's workflows and runs, per repository and branch as on GitHub. Off unless set.
+     */
+    actionsCache?: inputs.ActionsCacheArgs;
+    /**
+     * A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the HTTPS Service crates-mirror:443 with its own CA (the cratesMirrorCaCertificate output), for pools with cratesMirror set. Off unless set.
+     */
+    cratesMirror?: inputs.CratesMirrorArgs;
     /**
      * Create the namespace. Default true. False uses an existing namespace as it is: it must exist. Setting false on a Controller that created its namespace deletes that namespace and everything in it.
      */
