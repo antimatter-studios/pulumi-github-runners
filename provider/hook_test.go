@@ -149,7 +149,8 @@ func runClaimHook(t *testing.T, gate, payload, log string) (string, error) {
 	cmd := exec.Command("bash", filepath.Join(dir, jobStartedHook))
 	cmd.Env = append(os.Environ(), "NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1", "RUNNER_GATE_URL="+gate,
 		"GITHUB_EVENT_PATH="+event, "GITHUB_EVENT_NAME=pull_request", "GITHUB_REPOSITORY=x/y",
-		"GITHUB_REPOSITORY_OWNER=x", "GITHUB_RUN_ID=42", "GITHUB_RUN_ATTEMPT=1", "GITHUB_JOB=unit")
+		"GITHUB_REPOSITORY_OWNER=x", "GITHUB_RUN_ID=42", "GITHUB_RUN_ATTEMPT=1", "GITHUB_JOB=unit",
+		"RUNNER_NAME=ryzen-abc", "GITHUB_WORKFLOW_REF=x/y/.github/workflows/ci.yml@refs/pull/7/merge")
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -163,9 +164,9 @@ func TestJobStartedClaimsBetweenTheForkCheckAndThePoolScript(t *testing.T) {
 		name, payload, answer, log, says string
 		fails                            bool
 	}{
-		{"claimed", own, "ok", "claim /claim?attempt=1&job=unit&org=x&run=42\ncustom\n", "reservation claimed", false},
+		{"claimed", own, "ok", "claim /claim?attempt=1&job=unit&org=x&repo=x%2Fy&run=42&runner=ryzen-abc&workflow=ci.yml\ncustom\n", "reservation claimed", false},
 		{"refused fork", fork, "ok", "", "refuses jobs from forks", true},
-		{"expired reservation", own, "expired 37 120", "claim /claim?attempt=1&job=unit&org=x&run=42\n", "reservation expired", true},
+		{"expired reservation", own, "expired 37 120", "claim /claim?attempt=1&job=unit&org=x&repo=x%2Fy&run=42&runner=ryzen-abc&workflow=ci.yml\n", "reservation expired", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -187,6 +188,54 @@ func TestJobStartedClaimsBetweenTheForkCheckAndThePoolScript(t *testing.T) {
 			}
 			if got, _ := os.ReadFile(log); string(got) != c.log {
 				t.Fatalf("ran %q, want %q: %s", got, c.log, out)
+			}
+		})
+	}
+}
+
+// The claim names the job's repository, its runner and its workflow file, for the gate's job history
+// (antimatter-vps #248). The workflow is the file name from GITHUB_WORKFLOW_REF, without its path or
+// ref; a job with no ref sends it empty, as do runner and repo, which a gate before #248 ignores.
+func TestGateClaimNamesTheRepoRunnerAndWorkflow(t *testing.T) {
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("curl is not installed")
+	}
+	cases := map[string]struct{ ref, want string }{
+		"pull request":  {"x/y/.github/workflows/ci.yml@refs/pull/7/merge", "ci.yml"},
+		"tag":           {"x/y/.github/workflows/release.yaml@refs/tags/v1.2.0", "release.yaml"},
+		"branch with /": {"x/y/.github/workflows/ci.yml@refs/heads/cth/a/b", "ci.yml"},
+		"reusable":      {"x/shared/.github/workflows/build.yml@main", "build.yml"},
+		"no ref":        {"", ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			var got map[string][]string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r.URL.Query()
+				_, _ = w.Write([]byte("ok\n"))
+			}))
+			defer server.Close()
+			script := filepath.Join(t.TempDir(), gateClaimFile)
+			if err := os.WriteFile(script, []byte(gateClaimHook), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("sh", script)
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1",
+				"RUNNER_GATE_URL=" + server.URL, "GITHUB_REPOSITORY=x/y", "GITHUB_REPOSITORY_OWNER=x",
+				"GITHUB_RUN_ID=42", "GITHUB_RUN_ATTEMPT=1", "GITHUB_JOB=unit", "RUNNER_NAME=ryzen-abc",
+				"GITHUB_WORKFLOW_REF=" + c.ref}
+			if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "reservation claimed") {
+				t.Fatalf("err %v: %s", err, out)
+			}
+			want := map[string]string{"org": "x", "run": "42", "attempt": "1", "job": "unit",
+				"repo": "x/y", "runner": "ryzen-abc", "workflow": c.want}
+			if len(got) != len(want) {
+				t.Fatalf("claim sent %v, want %v", got, want)
+			}
+			for k, v := range want {
+				if vs, ok := got[k]; !ok || len(vs) != 1 || vs[0] != v {
+					t.Errorf("%s = %q, want %q", k, vs, v)
+				}
 			}
 		})
 	}
