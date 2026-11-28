@@ -141,8 +141,9 @@ func checkRegistryMirror(m RegistryMirror) error {
 
 // registryMirrorConf is podman's drop-in: each mirrored registry through its cache first, plain HTTP
 // inside the cluster, hence insecure. The registry itself stays the location, so podman goes there
-// when the cache cannot answer: when it is down, or for a private image it does not cache.
-func registryMirrorConf(m PoolRegistryMirror) (string, error) {
+// when the cache cannot answer: when it is down, or for a private image it does not cache. Each
+// mirror's Service is named fully (see clusterdomain.go).
+func registryMirrorConf(m PoolRegistryMirror, clusterDomain string) (string, error) {
 	ups, err := mirrorUpstreams(m.Upstreams)
 	if err != nil {
 		return "", err
@@ -153,7 +154,7 @@ func registryMirrorConf(m PoolRegistryMirror) (string, error) {
 			b.WriteString("\n")
 		}
 		fmt.Fprintf(&b, "[[registry]]\nprefix = %q\nlocation = %q\n\n[[registry.mirror]]\nlocation = %q\ninsecure = true\n",
-			u.Host, u.Host, mirrorServiceName(u)+"."+poolMirrorNamespace(m)+".svc:"+strconv.Itoa(registryMirrorPort))
+			u.Host, u.Host, serviceFQDN(mirrorServiceName(u), poolMirrorNamespace(m), clusterDomain)+":"+strconv.Itoa(registryMirrorPort))
 	}
 	return b.String(), nil
 }

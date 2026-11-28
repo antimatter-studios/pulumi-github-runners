@@ -135,8 +135,15 @@ check_metrics_policy() {
 # The caches from a pod in the pool's namespace, so through its NetworkPolicy: the crates mirror over
 # HTTP/2 with the CA the pool's hooks carry, a real crates.io index file through it, and the actions
 # cache's health. The probe runs the mirror's own image, which has curl and is on the node already.
+#
+# The URLs are the ones in the pool's hooks, and the probe has the runner pods' ndots:1. Each host
+# must resolve through musl's own resolver, Alpine's getent, as a static musl binary in a job
+# resolves it: cargo-semver-checks failed on v0.7.0's crates-mirror.arc-systems.svc with "Name does
+# not resolve" while the hook's glibc curl reached it. Each must also resolve with a trailing dot,
+# that is without search domains, and the short name must not, or the probe could not tell. Not
+# curl: Alpine's resolves through c-ares, which falls back to the search domains as glibc does.
 check_caches() {
-  local d ca out
+  local d ca out crates_url cache_url probe overrides
   for d in crates-mirror actions-cache; do
     kubectl wait --for=condition=Available "deployment/$d" -n arc-systems --timeout=180s >/dev/null || fail "Deployment $d is not Available"
     pass "Deployment $d is Available"
@@ -145,25 +152,56 @@ check_caches() {
   [ -n "$ca" ] && [ "$ca" = "$(pulumi stack output cratesMirrorCaCertificate --show-secrets)" ] ||
     fail "the pool's hooks do not carry the Controller's cratesMirrorCaCertificate"
   pass "the pool's hooks carry the mirror's CA"
+  crates_url="$(kubectl get configmap arc-runner-hooks -n arc-runners-it -o jsonpath='{.data.crates-mirror\.sh}' | sed -n 's/^url=//p')"
+  cache_url="$(kubectl get configmap arc-runner-hooks -n arc-runners-it -o jsonpath='{.data.actions-cache\.sh}' | sed -n 's/^url=//p')"
+  [ "$crates_url" = "https://crates-mirror.arc-systems.svc.cluster.local" ] || fail "the crates mirror hook's URL $crates_url is not the fully qualified name"
+  [ "$cache_url" = "http://actions-cache.arc-systems.svc.cluster.local/" ] || fail "the actions cache hook's URL $cache_url is not the fully qualified name"
+  pass "the pool's hooks use the caches' fully qualified names"
   kubectl get networkpolicy runners-egress -n arc-runners-it -o json | jq -e '
     any(.spec.egress[]; .to[0].podSelector.matchLabels.app == "crates-mirror" and .ports == [{protocol: "TCP", port: 8443}]) and
     any(.spec.egress[]; .to[0].podSelector.matchLabels.app == "actions-cache" and .ports == [{protocol: "TCP", port: 3000}])
   ' >/dev/null || fail "runners-egress does not admit the caches"
-  out="$(kubectl run cache-probe -n arc-runners-it --rm -i --restart=Never --quiet --image="$(jq -r .mirror <<<"$images")" --overrides='{
-    "spec": {
-      "securityContext": {"runAsNonRoot": true, "runAsUser": 101},
-      "volumes": [{"name": "hooks", "configMap": {"name": "arc-runner-hooks"}}],
-      "containers": [{
-        "name": "cache-probe", "image": "'"$(jq -r .mirror <<<"$images")"'",
-        "command": ["sh", "-c", "m=https://crates-mirror.arc-systems.svc; c=/hooks/crates-mirror-ca.pem; curl -fsS --http2 --cacert $c -o /dev/null -w \"healthz http/%{http_version}\\n\" $m/healthz && curl -fsS --cacert $c $m/index/config.json && curl -fsS --cacert $c -o /dev/null -w \"serde index %{http_code}\\n\" $m/index/se/rd/serde && curl -fsS http://actions-cache.arc-systems.svc/health && echo"],
-        "volumeMounts": [{"name": "hooks", "mountPath": "/hooks"}]
+  # shellcheck disable=SC2016 # expanded in the probe
+  probe='m=$CRATES; a=$CACHE; c=/hooks/crates-mirror-ca.pem
+ldd "$(command -v getent)" | grep -q musl && echo "getent on musl"
+grep -qx "options ndots:1" /etc/resolv.conf && echo "ndots:1"
+for u in "$m" "$a"; do
+  h=${u#*://}; h=${h%%/*}
+  getent hosts "$h" >/dev/null && echo "musl resolves $h"
+  nslookup "$h." >/dev/null 2>&1 && echo "absolute $h."
+done
+getent hosts crates-mirror.arc-systems.svc >/dev/null; echo "musl short name exit $?"
+curl -fsS --http2 --cacert $c -o /dev/null -w "healthz http/%{http_version}\n" $m/healthz &&
+curl -fsS --cacert $c $m/index/config.json &&
+curl -fsS --cacert $c -o /dev/null -w "serde index %{http_code}\n" $m/index/se/rd/serde &&
+curl -fsS "${a}health" && echo'
+  overrides="$(jq -n --arg image "$(jq -r .mirror <<<"$images")" --arg probe "$probe" --arg crates "$crates_url" --arg cache "$cache_url" '{
+    spec: {
+      securityContext: {runAsNonRoot: true, runAsUser: 101},
+      dnsConfig: {options: [{name: "ndots", value: "1"}]},
+      volumes: [{name: "hooks", configMap: {name: "arc-runner-hooks"}}],
+      containers: [{
+        name: "cache-probe", image: $image, command: ["sh", "-c", $probe],
+        env: [{name: "CRATES", value: $crates}, {name: "CACHE", value: $cache}],
+        volumeMounts: [{name: "hooks", mountPath: "/hooks"}]
       }]
-    }}' 2>&1)" || fail "cache probe: $out"
+    }}')"
+  out="$(kubectl run cache-probe -n arc-runners-it --rm -i --restart=Never --quiet --image="$(jq -r .mirror <<<"$images")" --overrides="$overrides" 2>&1)" ||
+    fail "cache probe: $out"
+  grep -qx 'getent on musl' <<<"$out" || fail "the probe's getent is not on musl: $out"
+  grep -qx 'ndots:1' <<<"$out" || fail "the probe does not have the runner pods' ndots:1: $out"
+  # getent's 2: the name is not found.
+  grep -qx 'musl short name exit 2' <<<"$out" || fail "musl resolved the short name, so the probe cannot catch one: $out"
+  for d in crates-mirror actions-cache; do
+    grep -qx "musl resolves $d.arc-systems.svc.cluster.local" <<<"$out" || fail "musl does not resolve $d's name: $out"
+    grep -qx "absolute $d.arc-systems.svc.cluster.local." <<<"$out" || fail "$d's name does not resolve without search domains: $out"
+  done
+  pass "musl, with ndots:1: the caches' names resolve without search domains, and the short name does not"
   grep -q '^healthz http/2$' <<<"$out" || fail "the crates mirror does not speak HTTP/2: $out"
-  grep -q '"dl":"https://crates-mirror.arc-systems.svc/crates/{crate}/{crate}-{version}.crate"' <<<"$out" || fail "the mirror's config.json: $out"
+  grep -q '"dl":"https://crates-mirror.arc-systems.svc.cluster.local/crates/{crate}/{crate}-{version}.crate"' <<<"$out" || fail "the mirror's config.json: $out"
   grep -q '^serde index 200$' <<<"$out" || fail "the mirror did not fetch crates.io's index: $out"
   grep -q '^healthy$' <<<"$out" || fail "the actions cache's health: $out"
-  pass "from the pool's namespace: the crates mirror over HTTP/2 (and crates.io through it), the actions cache"
+  pass "from the pool's namespace, on musl: the crates mirror over HTTP/2 (and crates.io through it), the actions cache"
 }
 
 check_deployed() {
