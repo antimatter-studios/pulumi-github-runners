@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The default runner image now has QEMU (`qemu-system-x86` and `qemu-utils`). fs-linux-test-harness's
+  `ci-setup-linux.sh` apt-installs exactly these before every KVM job, with 240 s per attempt. With
+  QEMU's recommends that was about 200 packages, and on the I/O-starved Ryzen dpkg took 207 s when
+  it passed. When it did not, the harness cut it off, and the retries failed with `Could not get lock
+  /var/lib/dpkg/lock` or `dpkg was interrupted` (rust-fs-erofs run 46193723244). With the packages
+  in the image, that apt-get install finds nothing to do (1 s in the image's build check). The image
+  grows by 29.5 MB compressed (918.8 to 948.4 MB) and about 99 MiB unpacked. A pool that sets its own
+  `image` is unaffected.
+
 - The URLs jobs get for the crates mirror, the actions cache (`ACTIONS_RESULTS_URL`, and the
   server's own `API_BASE_URL`) and the registry mirror now name each Service fully,
   `<service>.<namespace>.svc.<clusterDomain>`, with a new `clusterDomain` input on the Controller
