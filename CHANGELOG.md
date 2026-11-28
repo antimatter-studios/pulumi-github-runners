@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The URLs jobs get for the crates mirror, the actions cache (`ACTIONS_RESULTS_URL`, and the
+  server's own `API_BASE_URL`) and the registry mirror now name each Service fully,
+  `<service>.<namespace>.svc.<clusterDomain>`, with a new `clusterDomain` input on the Controller
+  and the Pool (default `cluster.local`). v0.7.0's `crates-mirror.arc-systems.svc` resolved only
+  through the search domains, which musl does not use for a dotted name under the runner pods'
+  `ndots:1`: cargo-semver-checks 0.50.0 (x86_64-unknown-linux-musl, from `taiki-e/install-action`)
+  failed on the Ryzen with `failed to lookup address information: Name does not resolve` (rust-fs-xfs
+  run 46193142616, rust-fs-squashfs run 46193150002), while the hook's check, curl on glibc, passed.
+  Each cache's hook step now resolves the name it hands the job with a trailing dot
+  (`getent ahosts <name>.`), so without search domains, and leaves cargo on crates.io, or the
+  caches on GitHub, when it does not resolve. The crates mirror's certificate already covered the
+  full name for `cluster.local`, and keeps the shorter names.
+
 - `Controller.cratesMirror` and `Pool.cratesMirror`: a pull-through cache in the cluster for
   crates.io (nginx in front of index.crates.io and static.crates.io), over HTTPS with the plugin's
   own CA, so cargo gets HTTP/2. Each job's hook checks the mirror answers, then writes cargo's source

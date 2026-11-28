@@ -46,6 +46,7 @@ type ControllerArgs struct {
 	RegistryMirror    *RegistryMirror `pulumi:"registryMirror,optional"`
 	CratesMirror      *CratesMirror   `pulumi:"cratesMirror,optional"`
 	ActionsCache      *ActionsCache   `pulumi:"actionsCache,optional"`
+	ClusterDomain     *string         `pulumi:"clusterDomain,optional"`
 
 	PriorityClassName *string             `pulumi:"priorityClassName,optional"`
 	Resources         *ContainerResources `pulumi:"resources,optional"`
@@ -91,6 +92,7 @@ func (a *ControllerArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.RegistryMirror, "A pull-through cache for public registries (default docker.io, ghcr.io, quay.io) in the controller's namespace, as Services "+registryMirrorName+"-<host>:"+strconv.Itoa(registryMirrorPort)+", for pools with registryMirror set. Off unless set. Every runner pod starts with empty image storage, and Docker Hub allows 100 anonymous pulls an hour per IPv4 address, which a machine's runners share.")
 	an.Describe(&a.CratesMirror, "A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the HTTPS Service "+cratesMirrorName+":443 with its own CA (the cratesMirrorCaCertificate output), for pools with cratesMirror set. Off unless set.")
 	an.Describe(&a.ActionsCache, "A GitHub Actions cache server (falcondev-oss/github-actions-cache-server) in the controller's namespace, as the Service "+actionsCacheName+":80, for pools with actionsCache set: caches stay in the cluster, shared across a repository's workflows and runs, per repository and branch as on GitHub. Off unless set.")
+	an.Describe(&a.ClusterDomain, "The cluster's DNS domain (the kubelet's --cluster-domain). Default "+defaultClusterDomain+". The crates mirror's certificate and the actions cache's own URLs use the Services' fully qualified names, <service>.<namespace>.svc.<clusterDomain>, which resolve without search domains; each Pool's clusterDomain must match.")
 	an.Describe(&a.PriorityClassName, "The controller manager pod's PriorityClass, e.g. a high one so runners cannot starve it. Default: none. The class must exist. The listeners' is each Pool's listenerPriorityClassName.")
 	an.Describe(&a.Resources, "The controller manager container's requests and limits. Set, it replaces the default block whole (requests 100m CPU and 128Mi, limits 500m and 512Mi), so a limit left out is no limit.")
 }
@@ -156,6 +158,9 @@ func devicePluginArgs(d DeviceOffer) (string, error) {
 
 // NewController builds the Controller component.
 func NewController(ctx *pulumi.Context, name string, a ControllerArgs, opts ...pulumi.ResourceOption) (*Controller, error) {
+	if err := checkClusterDomain(a.ClusterDomain); err != nil {
+		return nil, err
+	}
 	if a.PrePull != nil {
 		if _, err := prePullPlan(*a.PrePull); err != nil {
 			return nil, err
@@ -268,14 +273,14 @@ func NewController(ctx *pulumi.Context, name string, a ControllerArgs, opts ...p
 	}
 	c.CratesMirrorCACertificate = pulumi.String("").ToStringOutput()
 	if a.CratesMirror != nil {
-		ca, err := newCratesMirror(ctx, name, namespace, *a.CratesMirror, child, inNS)
+		ca, err := newCratesMirror(ctx, name, namespace, clusterDomainOf(a.ClusterDomain), *a.CratesMirror, child, inNS)
 		if err != nil {
 			return nil, err
 		}
 		c.CratesMirrorCACertificate = ca
 	}
 	if a.ActionsCache != nil {
-		if err := newActionsCache(ctx, name, namespace, *a.ActionsCache, child, inNS); err != nil {
+		if err := newActionsCache(ctx, name, namespace, clusterDomainOf(a.ClusterDomain), *a.ActionsCache, child, inNS); err != nil {
 			return nil, err
 		}
 	}
@@ -371,7 +376,7 @@ func NewPool(ctx *pulumi.Context, name string, a PoolArgs, opts ...pulumi.Resour
 	}
 	podman, err := corev1.NewConfigMap(ctx, name+"-podman", &corev1.ConfigMapArgs{
 		Metadata: &metav1.ObjectMetaArgs{Name: pulumi.String(podmanConfigMap), Namespace: pulumi.String(namespace)},
-		Data:     pulumi.ToStringMap(podmanFiles(a.RegistryMirror)),
+		Data:     pulumi.ToStringMap(podmanFiles(a.RegistryMirror, clusterDomainOf(a.ClusterDomain))),
 	}, child, inNS, fixedName)
 	if err != nil {
 		return nil, err

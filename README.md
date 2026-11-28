@@ -70,8 +70,8 @@ Ryzen a cached pull took a third to a half of a direct one).
 - **One registry container per upstream.** distribution's proxy mode takes one upstream, so the pod
   runs one distribution 3.1.2 container per entry of `upstreams` (default docker.io, ghcr.io,
   quay.io), each with its own config file, port and directory on the shared volume, behind its own
-  Service `registry-mirror-<host with dashes>:5000`, e.g. `registry-mirror-ghcr-io.arc-systems.svc:5000`.
-  ClusterIP only, plain HTTP.
+  Service `registry-mirror-<host with dashes>:5000`, e.g.
+  `registry-mirror-ghcr-io.arc-systems.svc.cluster.local:5000`. ClusterIP only, plain HTTP.
 - **Anonymous only.** The mirror holds no upstream credentials, so it cannot hand a private image to
   every pod in the cluster. For an image it cannot fetch anonymously it answers 404, and podman then
   tries the registry itself, with the job's own credentials.
@@ -93,7 +93,7 @@ each mirrored registry with its cache as the first mirror and the registry itsel
 Every runner pod starts with an empty `CARGO_HOME`, so every Rust job downloads its whole lockfile
 from crates.io again: one sparse-index file per crate and every `.crate`. `Controller.cratesMirror`
 is nginx's `proxy_cache` in front of `index.crates.io` and `static.crates.io`, as the Service
-`crates-mirror.<namespace>.svc:443`.
+`crates-mirror.<namespace>.svc.<clusterDomain>:443`.
 
 - **HTTPS, with the plugin's own CA.** cargo opens at most two connections per host and gets HTTP/2
   only over TLS, so over plain HTTP/1.1 a mirror has two requests in flight for thousands of files.
@@ -112,7 +112,8 @@ is nginx's `proxy_cache` in front of `index.crates.io` and `static.crates.io`, a
   If crates.io fails, cached files still answer.
 - **Anonymous only**, like the registry mirror: crates.io is public and the mirror holds no token.
 
-Pools opt in with `Pool.cratesMirror`. Each job's hook checks that the mirror answers, then writes
+Pools opt in with `Pool.cratesMirror`. Each job's hook checks that the mirror's name resolves
+without search domains and that the mirror answers, then writes
 cargo's source replacement into `/home/runner/_work/.cargo/config.toml` (cargo reads source
 replacement only from config files). That is the parent of every checkout, so it covers every step
 and container jobs (`/__w`), and a repository's own `.cargo/config.toml` is nearer and wins. It is
@@ -128,10 +129,24 @@ config also sets:
 
 A mirror that does not answer leaves cargo on crates.io, and the job runs as without it.
 
+### Service names
+
+The URLs jobs get for the registry mirror, the crates mirror and the actions cache name each
+Service fully, `<service>.<namespace>.svc.<clusterDomain>`, with `clusterDomain` an input on the
+Controller and the Pool (default `cluster.local`; both must match the cluster's). Runner pods use
+`ndots:1`, so a dotted name is looked up as given first. glibc then falls back to the search
+domains, but musl does not search a name with that many dots at all: with v0.7.0's
+`crates-mirror.arc-systems.svc`, cargo-semver-checks (a static musl binary from
+`taiki-e/install-action`) failed with `failed to lookup address information: Name does not resolve`
+while the hook's own curl, on glibc, reached the mirror. Each cache's hook step therefore resolves
+the name it hands the job with a trailing dot (`getent ahosts <name>.`), so without search domains,
+before anything else, and leaves the job on crates.io or GitHub's cache when it does not resolve.
+The crates mirror's certificate covers the full name and the shorter ones.
+
 ### Actions cache
 
 `Controller.actionsCache` runs [falcondev-oss/github-actions-cache-server](https://github.com/falcondev-oss/github-actions-cache-server)
-10.0.2 as the Service `actions-cache.<namespace>.svc:80`. `actions/cache`, the `actions/setup-*`
+10.0.2 as the Service `actions-cache.<namespace>.svc.<clusterDomain>:80`. `actions/cache`, the `actions/setup-*`
 caches and anything else built on `@actions/cache` save and restore there instead of GitHub's
 service: at LAN speed, shared across a repository's workflows and runs, and without GitHub's 10 GB a
 repository. It speaks the cache's v2 Twirp API, the only one GitHub still serves, and forwards the

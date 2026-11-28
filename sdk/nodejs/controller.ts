@@ -42,6 +42,7 @@ export class Controller extends pulumi.ComponentResource {
         opts = opts || {};
         if (!opts.id) {
             resourceInputs["actionsCache"] = args?.actionsCache;
+            resourceInputs["clusterDomain"] = args?.clusterDomain;
             resourceInputs["cratesMirror"] = args?.cratesMirror;
             resourceInputs["createNamespace"] = args?.createNamespace;
             resourceInputs["devicePluginImage"] = args?.devicePluginImage;
@@ -72,6 +73,10 @@ export interface ControllerArgs {
      * A GitHub Actions cache server (falcondev-oss/github-actions-cache-server) in the controller's namespace, as the Service actions-cache:80, for pools with actionsCache set: caches stay in the cluster, shared across a repository's workflows and runs, per repository and branch as on GitHub. Off unless set.
      */
     actionsCache?: inputs.ActionsCacheArgs;
+    /**
+     * The cluster's DNS domain (the kubelet's --cluster-domain). Default cluster.local. The crates mirror's certificate and the actions cache's own URLs use the Services' fully qualified names, <service>.<namespace>.svc.<clusterDomain>, which resolve without search domains; each Pool's clusterDomain must match.
+     */
+    clusterDomain?: string;
     /**
      * A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the HTTPS Service crates-mirror:443 with its own CA (the cratesMirrorCaCertificate output), for pools with cratesMirror set. Off unless set.
      */

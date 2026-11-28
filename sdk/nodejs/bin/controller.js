@@ -56,6 +56,7 @@ class Controller extends pulumi.ComponentResource {
         opts = opts || {};
         if (!opts.id) {
             resourceInputs["actionsCache"] = args?.actionsCache;
+            resourceInputs["clusterDomain"] = args?.clusterDomain;
             resourceInputs["cratesMirror"] = args?.cratesMirror;
             resourceInputs["createNamespace"] = args?.createNamespace;
             resourceInputs["devicePluginImage"] = args?.devicePluginImage;

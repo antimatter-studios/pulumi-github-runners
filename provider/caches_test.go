@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -124,8 +125,8 @@ func TestTheJobStartedHookRunsTheCachesAfterTheChecks(t *testing.T) {
 	if files[jobStartedHook] != want {
 		t.Fatalf("job-started.sh\n%s\nwant\n%s", files[jobStartedHook], want)
 	}
-	if !strings.Contains(files[cratesMirrorHookFile], "https://crates-mirror.arc-systems.svc") ||
-		!strings.Contains(files[actionsCacheHookFile], "url=http://actions-cache.arc-systems.svc/") {
+	if !strings.Contains(files[cratesMirrorHookFile], "url=https://crates-mirror.arc-systems.svc.cluster.local\n") ||
+		!strings.Contains(files[actionsCacheHookFile], "url=http://actions-cache.arc-systems.svc.cluster.local/\n") {
 		t.Fatalf("hooks %v", files)
 	}
 	// The CA is an Output, which NewPool adds.
@@ -144,8 +145,22 @@ func TestTheJobStartedHookRunsTheCachesAfterTheChecks(t *testing.T) {
 	}
 }
 
-// runHook runs a generated hook script with its URLs and paths swapped for the test's.
-func runHook(t *testing.T, script string, replace map[string]string, env ...string) string {
+// fakeGetent is a getent on PATH that records each call in log and resolves only the name in
+// resolves, so a hook test controls name resolution, and sees which name the hook asked for.
+func fakeGetent(t *testing.T, resolves string) (dir, log string) {
+	t.Helper()
+	dir = t.TempDir()
+	log = filepath.Join(dir, "calls")
+	script := "#!/bin/sh\necho \"$*\" >> " + log + "\n[ \"$1 $2\" = \"ahosts " + resolves + "\" ]\n"
+	if err := os.WriteFile(filepath.Join(dir, "getent"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir, log
+}
+
+// runHook runs a generated hook script with its URLs and paths swapped for the test's, and getent
+// resolving only the name in resolves.
+func runHook(t *testing.T, script, resolves string, replace map[string]string, env ...string) (out, getentCalls string) {
 	t.Helper()
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("curl is not installed")
@@ -157,17 +172,21 @@ func runHook(t *testing.T, script string, replace map[string]string, env ...stri
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	getent, log := fakeGetent(t, resolves)
 	cmd := exec.Command("bash", path)
-	cmd.Env = append(os.Environ(), env...)
-	out, err := cmd.CombinedOutput()
+	cmd.Env = append(os.Environ(), append(env, "PATH="+getent+":"+os.Getenv("PATH"))...)
+	raw, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("the hook failed the job: %v: %s", err, out)
+		t.Fatalf("the hook failed the job: %v: %s", err, raw)
 	}
-	return string(out)
+	calls, _ := os.ReadFile(log)
+	return string(raw), string(calls)
 }
 
 func TestTheActionsCacheHookSetsTheURLOnlyWhenTheServerAnswers(t *testing.T) {
+	var asked atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
 		if r.URL.Path != "/health" {
 			http.NotFound(w, r)
 			return
@@ -175,24 +194,39 @@ func TestTheActionsCacheHookSetsTheURLOnlyWhenTheServerAnswers(t *testing.T) {
 		_, _ = w.Write([]byte("healthy"))
 	}))
 	defer server.Close()
-	url := actionsCacheURL("arc-systems")
+	url := actionsCacheURL("arc-systems", "cluster.local")
+	const fqdn = "actions-cache.arc-systems.svc.cluster.local."
+	replace := map[string]string{"url=" + url: "url=" + server.URL + "/"}
 
 	githubEnv := filepath.Join(t.TempDir(), "github_env")
-	out := runHook(t, actionsCacheHook("arc-systems"), map[string]string{url: server.URL + "/"}, "GITHUB_ENV="+githubEnv)
+	out, calls := runHook(t, actionsCacheHook("arc-systems", "cluster.local"), fqdn, replace, "GITHUB_ENV="+githubEnv)
 	if got, _ := os.ReadFile(githubEnv); string(got) != "ACTIONS_RESULTS_URL="+server.URL+"/\n" || !strings.Contains(out, "caches go to "+server.URL) {
 		t.Fatalf("GITHUB_ENV %q, output %s", got, out)
 	}
+	// The name jobs get, resolved without search domains.
+	if calls != "ahosts "+fqdn+"\n" {
+		t.Fatalf("getent calls %q", calls)
+	}
+
+	// A name that resolves only through the search domains: an action in a musl container could not
+	// reach the server, so the job keeps GitHub's, and curl, which could, is not asked.
+	_ = os.Remove(githubEnv)
+	asked.Store(0)
+	out, _ = runHook(t, actionsCacheHook("arc-systems", "cluster.local"), "nothing.", replace, "GITHUB_ENV="+githubEnv)
+	if _, err := os.Stat(githubEnv); err == nil || asked.Load() != 0 || !strings.Contains(out, fqdn+" does not resolve without search domains; caches go to GitHub") {
+		t.Fatalf("a name musl cannot resolve still got the job's caches: %s", out)
+	}
 
 	server.Close()
-	_ = os.Remove(githubEnv)
-	out = runHook(t, actionsCacheHook("arc-systems"), map[string]string{url: server.URL + "/"}, "GITHUB_ENV="+githubEnv)
+	out, _ = runHook(t, actionsCacheHook("arc-systems", "cluster.local"), fqdn, replace, "GITHUB_ENV="+githubEnv)
 	if _, err := os.Stat(githubEnv); err == nil || !strings.Contains(out, "caches go to GitHub") {
 		t.Fatalf("a server that is down still got the job's caches: %s", out)
 	}
 }
 
-// selfSignedServer is an HTTPS server answering the mirror's config.json, and its CA in PEM.
-func selfSignedServer(t *testing.T) (*httptest.Server, string) {
+// selfSignedServer is an HTTPS server answering the mirror's config.json, its CA in PEM, and the
+// count of requests it got.
+func selfSignedServer(t *testing.T) (*httptest.Server, string, *atomic.Int32) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -208,7 +242,9 @@ func selfSignedServer(t *testing.T) (*httptest.Server, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var asked atomic.Int32
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
 		if r.URL.Path != "/index/config.json" {
 			http.NotFound(w, r)
 			return
@@ -217,7 +253,7 @@ func selfSignedServer(t *testing.T) (*httptest.Server, string) {
 	}))
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
 	server.StartTLS()
-	return server, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	return server, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), &asked
 }
 
 // The cargo config as cargo reads it.
@@ -235,7 +271,7 @@ type cargoConfig struct {
 }
 
 func TestTheCratesMirrorHookWritesCargosConfigOnlyWhenTheMirrorAnswers(t *testing.T) {
-	server, ca := selfSignedServer(t)
+	server, ca, asked := selfSignedServer(t)
 	defer server.Close()
 	dir := t.TempDir()
 	work, hooks := filepath.Join(dir, "_work"), filepath.Join(dir, "hooks")
@@ -245,14 +281,22 @@ func TestTheCratesMirrorHookWritesCargosConfigOnlyWhenTheMirrorAnswers(t *testin
 	system := filepath.Join(dir, "system.pem")
 	_ = os.WriteFile(system, []byte("# the system's CAs\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(hooks, cratesMirrorCAFile), []byte(ca), 0o644)
+	host := cratesMirrorHost("arc-systems", "cluster.local")
+	if host != "crates-mirror.arc-systems.svc.cluster.local" {
+		t.Fatalf("host %s", host)
+	}
 	replace := map[string]string{
-		"https://" + cratesMirrorHost("arc-systems"): server.URL,
-		cratesMirrorWorkDir:                          work,
-		hooksDir:                                     hooks,
-		"/etc/ssl/certs/ca-certificates.crt":         system,
+		"url=https://" + host:                "url=" + server.URL,
+		cratesMirrorWorkDir:                  work,
+		hooksDir:                             hooks,
+		"/etc/ssl/certs/ca-certificates.crt": system,
 	}
 
-	out := runHook(t, cratesMirrorHook("arc-systems"), replace)
+	out, calls := runHook(t, cratesMirrorHook(host), host+".", replace)
+	// The name cargo gets, resolved without search domains, as a static musl binary resolves it.
+	if calls != "ahosts "+host+".\n" {
+		t.Fatalf("getent calls %q", calls)
+	}
 	var conf cargoConfig
 	if _, err := toml.DecodeFile(filepath.Join(work, ".cargo", "config.toml"), &conf); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -273,9 +317,19 @@ func TestTheCratesMirrorHookWritesCargosConfigOnlyWhenTheMirrorAnswers(t *testin
 		t.Fatalf("bundle %q: the system's CAs and the mirror's", bundle)
 	}
 
-	server.Close()
+	// A name that resolves only through the search domains, as crates-mirror.arc-systems.svc did
+	// in v0.7.0: curl on glibc reached the mirror, and cargo-semver-checks, a static musl binary,
+	// failed with "Name does not resolve". cargo stays on crates.io, and curl is not asked.
 	_ = os.RemoveAll(work)
-	out = runHook(t, cratesMirrorHook("arc-systems"), replace)
+	asked.Store(0)
+	out, _ = runHook(t, cratesMirrorHook(host), "nothing.", replace)
+	if _, err := os.Stat(filepath.Join(work, ".cargo")); err == nil || asked.Load() != 0 ||
+		!strings.Contains(out, host+". does not resolve without search domains; cargo uses crates.io itself") {
+		t.Fatalf("a name musl cannot resolve got the job's cargo: %s", out)
+	}
+
+	server.Close()
+	out, _ = runHook(t, cratesMirrorHook(host), host+".", replace)
 	if _, err := os.Stat(filepath.Join(work, ".cargo")); err == nil || !strings.Contains(out, "cargo uses crates.io itself") {
 		t.Fatalf("a mirror that is down got the job's cargo: %s", out)
 	}
@@ -427,8 +481,10 @@ func TestControllerCaches(t *testing.T) {
 		t.Fatal("the CA is not a CA")
 	}
 	csr := m.find(t, "tls:index/certRequest:CertRequest", "-crates-mirror-server")
-	if got := allStrings(csr.inputs["dnsNames"]); !strings.Contains(got, "crates-mirror.arc.svc") {
-		t.Fatalf("certificate names %s", got)
+	// The fully qualified name jobs use, and the shorter ones; v0.7.0's order, so a deploy does not
+	// replace the certificate.
+	if got := toStrings(csr.inputs["dnsNames"].Mappable().([]any)); strings.Join(got, " ") != "crates-mirror.arc.svc crates-mirror.arc.svc.cluster.local crates-mirror.arc" {
+		t.Fatalf("certificate names %q", got)
 	}
 	secret := m.find(t, "kubernetes:core/v1:Secret", "-crates-mirror-tls")
 	if secret.inputs["type"].StringValue() != "kubernetes.io/tls" || !secret.deleteBeforeReplace {
@@ -451,7 +507,7 @@ func TestControllerCaches(t *testing.T) {
 		got[e.ObjectValue()["name"].StringValue()] = e.ObjectValue()["value"].StringValue()
 	}
 	for k, v := range map[string]string{
-		"API_BASE_URL":                  "http://actions-cache.arc.svc",
+		"API_BASE_URL":                  "http://actions-cache.arc.svc.cluster.local",
 		"CACHE_MAX_SIZE_BYTES":          "38654705664",
 		"CACHE_CLEANUP_OLDER_THAN_DAYS": "30",
 		// What keeps one repository out of another's caches.
@@ -476,6 +532,80 @@ func TestAControllerWithoutCachesCreatesNone(t *testing.T) {
 	for _, r := range m.all {
 		if strings.HasPrefix(r.typ, "tls:") || strings.Contains(r.name, cratesMirrorName) || strings.Contains(r.name, actionsCacheName) {
 			t.Fatalf("%s %s without a cache", r.typ, r.name)
+		}
+	}
+}
+
+// Every URL a job gets names its Service fully, so it resolves without search domains: runner pods
+// use ndots:1, and musl does not fall back to the search domains for a dotted name.
+func TestTheCachesURLsUseTheFullyQualifiedName(t *testing.T) {
+	for _, domain := range []string{"", "k8s.example"} {
+		a := cachedPool()
+		a.RegistryMirror = &PoolRegistryMirror{}
+		want := "cluster.local"
+		if domain != "" {
+			a.ClusterDomain = sp(domain)
+			want = domain
+		}
+		if err := checkPool(a); err != nil {
+			t.Fatal(err)
+		}
+		files, err := poolHookFiles(PoolHook{}, poolHookSteps(a))
+		if err != nil {
+			t.Fatal(err)
+		}
+		crates, cache := "crates-mirror.arc-systems.svc."+want, "actions-cache.arc-systems.svc."+want
+		for file, lines := range map[string][]string{
+			cratesMirrorHookFile: {"host=" + crates + "\n", "url=https://" + crates + "\n", `getent ahosts "$host."`},
+			actionsCacheHookFile: {"host=" + cache + "\n", "url=http://" + cache + "/\n", `getent ahosts "$host."`},
+		} {
+			for _, line := range lines {
+				if !strings.Contains(files[file], line) {
+					t.Errorf("%s (domain %q) lacks %q:\n%s", file, domain, line, files[file])
+				}
+			}
+		}
+		conf := podmanFiles(a.RegistryMirror, clusterDomainOf(a.ClusterDomain))[registryMirrorFile]
+		if !strings.Contains(conf, `location = "registry-mirror-docker-io.arc-systems.svc.`+want+`:5000"`) || strings.Contains(conf, `.svc:`) {
+			t.Errorf("registry mirror (domain %q):\n%s", domain, conf)
+		}
+		if names := cratesMirrorDNSNames("arc-systems", want); names[1] != crates || names[0] != "crates-mirror.arc-systems.svc" || names[2] != "crates-mirror.arc-systems" {
+			t.Errorf("certificate names %q", names)
+		}
+		if env := actionsCacheEnv("arc-systems", want, actionsCacheSettings{}); env["API_BASE_URL"] != "http://"+cache {
+			t.Errorf("API_BASE_URL %q", env["API_BASE_URL"])
+		}
+	}
+}
+
+func TestTheControllerTakesItsClusterDomain(t *testing.T) {
+	m := runController(t, ControllerArgs{ClusterDomain: sp("k8s.example"), CratesMirror: &CratesMirror{}, ActionsCache: &ActionsCache{}})
+	csr := m.find(t, "tls:index/certRequest:CertRequest", "-crates-mirror-server")
+	if got := toStrings(csr.inputs["dnsNames"].Mappable().([]any)); got[1] != "crates-mirror.arc-systems.svc.k8s.example" {
+		t.Fatalf("certificate names %q", got)
+	}
+	container := m.find(t, "kubernetes:apps/v1:Deployment", "-"+actionsCacheName).inputs["spec"].ObjectValue()["template"].ObjectValue()["spec"].ObjectValue()["containers"].ArrayValue()[0].ObjectValue()
+	for _, e := range container["env"].ArrayValue() {
+		if e.ObjectValue()["name"].StringValue() == "API_BASE_URL" && e.ObjectValue()["value"].StringValue() != "http://actions-cache.arc-systems.svc.k8s.example" {
+			t.Fatalf("API_BASE_URL %v", e.ObjectValue()["value"])
+		}
+	}
+}
+
+func TestABadClusterDomainIsRefused(t *testing.T) {
+	for _, d := range []string{"cluster.local.", ".cluster.local", "Cluster.Local", "a..b", "-x.local", "x_y"} {
+		a := withApp(basePool())
+		a.ClusterDomain = sp(d)
+		if err := checkPool(a); err == nil || !strings.Contains(err.Error(), "clusterDomain") {
+			t.Errorf("pool clusterDomain %q: %v", d, err)
+		}
+		if err := checkClusterDomain(sp(d)); err == nil {
+			t.Errorf("clusterDomain %q accepted", d)
+		}
+	}
+	for _, d := range []string{"cluster.local", "k8s.example.com", "local"} {
+		if err := checkClusterDomain(sp(d)); err != nil {
+			t.Error(err)
 		}
 	}
 }

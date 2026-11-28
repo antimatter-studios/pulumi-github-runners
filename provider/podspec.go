@@ -136,6 +136,8 @@ type hookSteps struct {
 	// The namespaces of the Controller's crates mirror and actions cache, "" when the pool does not
 	// use them.
 	cratesMirror, actionsCache string
+	// clusterDomain is the pool's cluster domain, which names the caches' Services fully.
+	clusterDomain string
 }
 
 // jobStartedScript is the hook the runner calls: the fork check first, when the pool asks for it,
@@ -203,10 +205,10 @@ func poolHookFiles(h PoolHook, s hookSteps) (map[string]string, error) {
 		files[gateClaimFile] = gateClaimHook
 	}
 	if s.cratesMirror != "" {
-		files[cratesMirrorHookFile] = cratesMirrorHook(s.cratesMirror)
+		files[cratesMirrorHookFile] = cratesMirrorHook(cratesMirrorHost(s.cratesMirror, s.domain()))
 	}
 	if s.actionsCache != "" {
-		files[actionsCacheHookFile] = actionsCacheHook(s.actionsCache)
+		files[actionsCacheHookFile] = actionsCacheHook(s.actionsCache, s.domain())
 	}
 	if s.custom {
 		files["custom.sh"] = *h.Script
@@ -215,10 +217,12 @@ func poolHookFiles(h PoolHook, s hookSteps) (map[string]string, error) {
 	return files, nil
 }
 
+func (s hookSteps) domain() string { return orDefault(&s.clusterDomain, defaultClusterDomain) }
+
 // poolHookSteps are the hook steps a pool's inputs ask for, but for rejectForks and custom, which
 // poolHookFiles reads from the hook.
 func poolHookSteps(a PoolArgs) hookSteps {
-	s := hookSteps{claim: a.GateClaim != nil}
+	s := hookSteps{claim: a.GateClaim != nil, clusterDomain: clusterDomainOf(a.ClusterDomain)}
 	if a.CratesMirror != nil {
 		s.cratesMirror = poolCratesMirrorNamespace(*a.CratesMirror)
 	}
@@ -228,11 +232,11 @@ func poolHookSteps(a PoolArgs) hookSteps {
 	return s
 }
 
-func podmanFiles(mirror *PoolRegistryMirror) map[string]string {
+func podmanFiles(mirror *PoolRegistryMirror, clusterDomain string) map[string]string {
 	files := map[string]string{"storage.conf": podmanStorageConf, "containers.conf": podmanContainersConf, "crun": crunWrapper, "strip-default-acls": stripDefaultACLsScript}
 	if mirror != nil {
 		// checkPool has refused a pool whose upstreams are not registry hosts.
-		if conf, err := registryMirrorConf(*mirror); err == nil {
+		if conf, err := registryMirrorConf(*mirror, clusterDomain); err == nil {
 			files[registryMirrorFile] = conf
 		}
 	}
@@ -606,6 +610,9 @@ func checkPool(a PoolArgs) error {
 	if !scaleSetPattern.MatchString(a.ScaleSetName) {
 		return fmt.Errorf("pool %s: scaleSetName %q must be <machine>-<os>-<arch>, e.g. ryzen-linux-x64", a.ID, a.ScaleSetName)
 	}
+	if err := checkClusterDomain(a.ClusterDomain); err != nil {
+		return fmt.Errorf("pool %s: %w", a.ID, err)
+	}
 	minR, maxR := intOr(a.MinRunners, 0), intOr(a.MaxRunners, 2)
 	if minR < 0 {
 		return fmt.Errorf("pool %s: minRunners must not be negative", a.ID)
@@ -642,7 +649,7 @@ func checkPool(a PoolArgs) error {
 		}
 	}
 	if a.RegistryMirror != nil {
-		if _, err := registryMirrorConf(*a.RegistryMirror); err != nil {
+		if _, err := registryMirrorConf(*a.RegistryMirror, clusterDomainOf(a.ClusterDomain)); err != nil {
 			return fmt.Errorf("pool %s: %w", a.ID, err)
 		}
 	}

@@ -26,7 +26,7 @@ type registriesConf struct {
 func decodeDropIn(t *testing.T, m PoolRegistryMirror) registriesConf {
 	t.Helper()
 	var conf registriesConf
-	if _, err := toml.Decode(podmanFiles(&m)[registryMirrorFile], &conf); err != nil {
+	if _, err := toml.Decode(podmanFiles(&m, defaultClusterDomain)[registryMirrorFile], &conf); err != nil {
 		t.Fatal(err)
 	}
 	return conf
@@ -35,9 +35,9 @@ func decodeDropIn(t *testing.T, m PoolRegistryMirror) registriesConf {
 func TestThePoolsPullsGoThroughTheMirrorForEachRegistry(t *testing.T) {
 	conf := decodeDropIn(t, PoolRegistryMirror{})
 	want := map[string]string{
-		"docker.io": "registry-mirror-docker-io.arc-systems.svc:5000",
-		"ghcr.io":   "registry-mirror-ghcr-io.arc-systems.svc:5000",
-		"quay.io":   "registry-mirror-quay-io.arc-systems.svc:5000",
+		"docker.io": "registry-mirror-docker-io.arc-systems.svc.cluster.local:5000",
+		"ghcr.io":   "registry-mirror-ghcr-io.arc-systems.svc.cluster.local:5000",
+		"quay.io":   "registry-mirror-quay-io.arc-systems.svc.cluster.local:5000",
 	}
 	if len(conf.Registry) != len(want) {
 		t.Fatalf("registries %+v", conf.Registry)
@@ -75,13 +75,13 @@ func TestThePoolsPullsGoThroughTheMirrorForEachRegistry(t *testing.T) {
 func TestThePoolsMirrorNamespaceAndUpstreams(t *testing.T) {
 	conf := decodeDropIn(t, PoolRegistryMirror{Namespace: sp("arc"), Upstreams: []string{"registry.k8s.io"}})
 	if len(conf.Registry) != 1 || conf.Registry[0].Prefix != "registry.k8s.io" ||
-		conf.Registry[0].Mirror[0].Location != "registry-mirror-registry-k8s-io.arc.svc:5000" {
+		conf.Registry[0].Mirror[0].Location != "registry-mirror-registry-k8s-io.arc.svc.cluster.local:5000" {
 		t.Fatalf("registries %+v", conf.Registry)
 	}
 }
 
 func TestAPoolWithoutAMirrorPullsFromTheRegistries(t *testing.T) {
-	if _, ok := podmanFiles(nil)[registryMirrorFile]; ok {
+	if _, ok := podmanFiles(nil, defaultClusterDomain)[registryMirrorFile]; ok {
 		t.Fatal("drop-in without a mirror")
 	}
 	for _, m := range container(t, podTemplate(basePool()), "docker")["volumeMounts"].([]any) {
@@ -136,7 +136,7 @@ func TestThePoolsNetworkPolicyLetsRunnersReachTheMirror(t *testing.T) {
 		t.Fatalf("policy %v", policy.inputs)
 	}
 	podman := m.find(t, "kubernetes:core/v1:ConfigMap", "-podman")
-	if !strings.Contains(podman.inputs["data"].ObjectValue()[registryMirrorFile].StringValue(), "registry-mirror-ghcr-io.arc.svc:5000") {
+	if !strings.Contains(podman.inputs["data"].ObjectValue()[registryMirrorFile].StringValue(), "registry-mirror-ghcr-io.arc.svc.cluster.local:5000") {
 		t.Fatalf("podman ConfigMap %v", podman.inputs["data"])
 	}
 }

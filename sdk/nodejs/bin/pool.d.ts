@@ -33,6 +33,10 @@ export interface PoolArgs {
      */
     app?: pulumi.Input<inputs.GitHubAppArgs | undefined>;
     /**
+     * The cluster's DNS domain (the kubelet's --cluster-domain), the Controller's clusterDomain. Default cluster.local. The registry mirror, crates mirror and actions cache URLs jobs get name each Service fully, <service>.<namespace>.svc.<clusterDomain>, so they resolve without search domains: runner pods use ndots:1, and musl, unlike glibc, does not fall back to the search domains for a dotted name.
+     */
+    clusterDomain?: string;
+    /**
      * https://github.com/<org>, or a repository URL for repository runners.
      */
     configUrl: string;

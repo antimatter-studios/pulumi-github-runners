@@ -32,6 +32,10 @@ export interface ControllerArgs {
      */
     actionsCache?: inputs.ActionsCacheArgs;
     /**
+     * The cluster's DNS domain (the kubelet's --cluster-domain). Default cluster.local. The crates mirror's certificate and the actions cache's own URLs use the Services' fully qualified names, <service>.<namespace>.svc.<clusterDomain>, which resolve without search domains; each Pool's clusterDomain must match.
+     */
+    clusterDomain?: string;
+    /**
      * A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the HTTPS Service crates-mirror:443 with its own CA (the cratesMirrorCaCertificate output), for pools with cratesMirror set. Off unless set.
      */
     cratesMirror?: inputs.CratesMirrorArgs;
