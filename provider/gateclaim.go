@@ -13,9 +13,11 @@ import (
 // gateClaimHook claims a job's runner-gate reservation through the cluster's gate agent. It fails
 // open: a gate that cannot be reached lets the job run. Only an expired reservation fails the job.
 //
-// gate-claim.sh is vendored verbatim from antimatter-vps, runner-hooks/gate-claim.sh at commit
-// 3d43b1b (blob 6c4977a). Do not edit it here: change it there, where tests keep it equal to the
-// end of the VPS's own job-started hook, then copy it again and update this commit.
+// gate-claim.sh is vendored from antimatter-vps, runner-hooks/gate-claim.sh at commit 3d43b1b
+// (blob 6c4977a), plus the claim's repo, runner and workflow fields exactly as antimatter-vps #248
+// adds them to runner-hooks/job-started.sh (blob 3a68b3e here). Do not edit it here otherwise:
+// change it there, where tests keep it equal to the end of the VPS's own job-started hook, then copy
+// it again and update this commit.
 //
 //go:embed gate-claim.sh
 var gateClaimHook string

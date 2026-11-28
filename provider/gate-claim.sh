@@ -11,7 +11,9 @@ gate=${RUNNER_GATE_URL:-}
 [ -n "$gate" ] || exit 0
 answer=$(curl -fsS --max-time 5 --get "$gate/claim" \
     --data-urlencode "org=${GITHUB_REPOSITORY_OWNER:-}" --data-urlencode "run=${GITHUB_RUN_ID:-}" \
-    --data-urlencode "attempt=${GITHUB_RUN_ATTEMPT:-}" --data-urlencode "job=${GITHUB_JOB:-}" 2>/dev/null) || answer=unreachable
+    --data-urlencode "attempt=${GITHUB_RUN_ATTEMPT:-}" --data-urlencode "job=${GITHUB_JOB:-}" \
+    --data-urlencode "repo=${GITHUB_REPOSITORY:-}" --data-urlencode "runner=${RUNNER_NAME:-}" \
+    --data-urlencode "workflow=$(wf=${GITHUB_WORKFLOW_REF:-}; wf=${wf%%@*}; echo "${wf##*/}")" 2>/dev/null) || answer=unreachable
 case "$answer" in
     ok) echo "runner gate: reservation claimed (run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT job $GITHUB_JOB)" ;;
     expired\ *)
