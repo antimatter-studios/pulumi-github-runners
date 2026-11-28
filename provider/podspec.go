@@ -20,8 +20,11 @@ import (
 // fs-linux-test-harness's ci-setup-linux.sh (rust-fs-ext4, 2026-11-28). d85760c
 // (actions-runner-image#11) adds Ruby and lsof, which the harness's VM boot calls
 // (`ruby: command not found` in fs-linux-test-harness run 46160731557), and the rest of the CLI
-// tools GitHub's ubuntu-24.04 image has and CI scripts call without installing.
-const DefaultRunnerImage = "ghcr.io/antimatter-studios/actions-runner:2.338.2-d85760c@sha256:a344f2c78b0505a91f3369743367610655de4f578a6db28c2f38479f00b0134a"
+// tools GitHub's ubuntu-24.04 image has and CI scripts call without installing. f8eda1f
+// (actions-runner-image#12) adds qemu-system-x86 and qemu-utils, which the harness's
+// ci-setup-linux.sh apt-installs before every KVM job: on the I/O-starved Ryzen that dpkg run
+// outlasted its 240 s limit and left dpkg locked or interrupted (rust-fs-erofs run 46193723244).
+const DefaultRunnerImage = "ghcr.io/antimatter-studios/actions-runner:2.338.2-f8eda1f@sha256:45cd08946393074174d4b8117ea050887f20927c94c93787cf1d8a90f5394567"
 
 // DefaultPodmanImage is the Docker-compatible API for jobs, as a sidecar.
 const DefaultPodmanImage = "quay.io/podman/stable:v6.1.3@sha256:1d280cfab8e4cdaa221229c121f681c67463fbd82ad2fa6d13fdcf91c6fc747e"
