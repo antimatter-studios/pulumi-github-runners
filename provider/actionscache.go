@@ -46,9 +46,11 @@ const githubResultsURL = "https://results-receiver.actions.githubusercontent.com
 const (
 	actionsCacheName = "actions-cache"
 	actionsCachePort = 3000
-	// GitHub's own policy: an entry nobody saved or restored for 7 days goes.
-	defaultActionsCacheTTL  = "168h"
-	defaultActionsCacheSize = "100Gi"
+	// As the registry mirror: 30 days since an entry was last saved or restored, on 50Gi. GitHub's
+	// own service keeps an unused entry 7 days, but a self-hosted cache costs nothing per day, and a
+	// repository built weekly or less still restores its caches.
+	defaultActionsCacheTTL  = "720h"
+	defaultActionsCacheSize = "50Gi"
 	actionsCacheDataDir     = "/app/.data"
 	actionsCacheHookFile    = "actions-cache.sh"
 	actionsCacheUID         = 65532
@@ -66,7 +68,7 @@ type ActionsCache struct {
 
 func (c *ActionsCache) Annotate(an infer.Annotator) {
 	an.Describe(&c.Size, "The cache volume's size. Default "+defaultActionsCacheSize+". The server keeps finalized entries under 90% of it (CACHE_MAX_SIZE_BYTES), evicting the least recently used first; local-path does not enforce the volume's size, so this is the limit.")
-	an.Describe(&c.TTL, "How long an entry nobody saves or restores stays, e.g. 168h (GitHub's 7 days, the default). Whole hours; 0 keeps entries until the size evicts them.")
+	an.Describe(&c.TTL, "How long an entry nobody saves or restores stays, e.g. 168h (GitHub's 7 days). Default "+defaultActionsCacheTTL+". Whole hours; 0 keeps entries until the size evicts them.")
 	an.Describe(&c.Image, "The cache server image (falcondev-oss/github-actions-cache-server 10 or later), pinned by digest. Default: 10.0.2.")
 	an.Describe(&c.StorageClassName, "The cache volume's StorageClass. Default: the cluster's default class.")
 	an.Describe(&c.PriorityClassName, "The cache server pod's PriorityClass. Default: none. The class must exist.")
@@ -110,7 +112,7 @@ func checkActionsCache(c ActionsCache) (actionsCacheSettings, error) {
 	ttl := orDefault(c.TTL, defaultActionsCacheTTL)
 	d, err := time.ParseDuration(ttl)
 	if err != nil || d < 0 || d%time.Hour != 0 {
-		return s, fmt.Errorf("actionsCache.ttl %q must be whole hours, such as 168h, or 0 to keep entries until evicted", ttl)
+		return s, fmt.Errorf("actionsCache.ttl %q must be whole hours, such as 720h, or 0 to keep entries until evicted", ttl)
 	}
 	// The server counts its retention in days, fractions allowed; 0 turns it off.
 	s.ttlDays = strconv.FormatFloat(d.Hours()/24, 'f', -1, 64)

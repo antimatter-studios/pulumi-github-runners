@@ -144,10 +144,10 @@ rest of the results service, such as artifacts, to GitHub.
   write to another branch. On the Ryzen, repository A's cache was restored by A's other workflow,
   repository B missed the same key, B's save under that key did not change what A restored, and a
   request with no token, a garbage token or an unsigned one got 401 (2026-11-28).
-- **Storage:** SQLite and files on one volume of `size` (default `100Gi`). The server keeps finalized
+- **Storage:** SQLite and files on one volume of `size` (default `50Gi`). The server keeps finalized
   entries under 90% of it (`CACHE_MAX_SIZE_BYTES`), least recently used first; local-path does not
   enforce a volume's size, so this is the limit. An entry nobody saves or restores for `ttl`
-  (default `168h`, GitHub's 7 days) goes.
+  (default `720h`, 30 days as for the registry mirror; GitHub keeps 7) goes.
 
 Pools opt in with `Pool.actionsCache`. The runner gives every action `ACTIONS_RESULTS_URL` from the
 job message, after the job's own environment, so nothing a job or the pod sets reaches an action.

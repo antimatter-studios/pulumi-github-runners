@@ -10,7 +10,7 @@ export interface ActionsCacheArgs {
      */
     priorityClassName?: string;
     /**
-     * The cache volume's size. Default 100Gi. The server keeps finalized entries under 90% of it (CACHE_MAX_SIZE_BYTES), evicting the least recently used first; local-path does not enforce the volume's size, so this is the limit.
+     * The cache volume's size. Default 50Gi. The server keeps finalized entries under 90% of it (CACHE_MAX_SIZE_BYTES), evicting the least recently used first; local-path does not enforce the volume's size, so this is the limit.
      */
     size?: string;
     /**
@@ -18,7 +18,7 @@ export interface ActionsCacheArgs {
      */
     storageClassName?: string;
     /**
-     * How long an entry nobody saves or restores stays, e.g. 168h (GitHub's 7 days, the default). Whole hours; 0 keeps entries until the size evicts them.
+     * How long an entry nobody saves or restores stays, e.g. 168h (GitHub's 7 days). Default 720h. Whole hours; 0 keeps entries until the size evicts them.
      */
     ttl?: string;
 }

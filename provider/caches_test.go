@@ -348,7 +348,7 @@ func TestCheckCratesMirrorAndActionsCache(t *testing.T) {
 		}
 	}
 	s, err := checkActionsCache(ActionsCache{})
-	if err != nil || s.maxSizeBytes != 100<<30/10*9 || s.ttlDays != "7" {
+	if err != nil || s.maxSizeBytes != 50<<30/10*9 || s.ttlDays != "30" {
 		t.Fatalf("defaults %+v %v", s, err)
 	}
 	if s, _ := checkActionsCache(ActionsCache{TTL: sp("36h")}); s.ttlDays != "1.5" {
