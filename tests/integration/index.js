@@ -23,6 +23,9 @@ const controller = new runners.Controller("controller", {
     monitoring: {
         networkPolicy: { allow: [{ namespaceLabels: { "kubernetes.io/metadata.name": "monitoring" } }] },
     },
+    // Both caches, small: run.sh reaches them from the pool's namespace, through its NetworkPolicy.
+    cratesMirror: { size: "1Gi" },
+    actionsCache: { size: "1Gi" },
 });
 
 const pool = new runners.Pool("pool", {
@@ -35,6 +38,8 @@ const pool = new runners.Pool("pool", {
     env: { INTEGRATION_POOL_REVISION: poolRevision },
     // With manageMaxRunners the agent owns the live maxRunners; maxRunners is only its start value.
     maxRunnersAgent: { enabled: manageMaxRunners },
+    cratesMirror: { caCertificate: controller.cratesMirrorCaCertificate },
+    actionsCache: {},
 }, { dependsOn: [controller] });
 
 new runners.GateAgent("gate", {
@@ -51,3 +56,4 @@ new runners.GateAgent("gate", {
 
 exports.poolNamespace = pool.namespace;
 exports.controllerNamespace = controller.namespace;
+exports.cratesMirrorCaCertificate = controller.cratesMirrorCaCertificate;

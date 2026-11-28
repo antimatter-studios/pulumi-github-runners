@@ -17,10 +17,14 @@ The design, its rules and the order of work are in the tracking issue,
 | `Controller.monitoring` | Optional PodMonitor, alert rules, Grafana dashboard, scrape annotations and metrics NetworkPolicy; see [Monitoring and alerts](#monitoring-and-alerts-13). |
 | `Controller.prePull` | Optional DaemonSet that keeps runner images on every node, so a pod scaled from zero does not wait for its pulls. `{}` pre-pulls the default runner and podman images; list a pool's own `image` in `images` if it sets one. Each image runs `true` once as an unprivileged init container, then the pod idles on `pause` with tiny requests and a 32Mi memory limit. `priorityClassName` is optional. |
 | `Controller.registryMirror` | Optional pull-through cache for public registries, in the controller's namespace: see [Registry mirror](#registry-mirror). |
+| `Controller.cratesMirror` | Optional pull-through cache for crates.io, in the controller's namespace, over HTTPS with the plugin's own CA (output `cratesMirrorCaCertificate`): see [Crates mirror](#crates-mirror). |
+| `Controller.actionsCache` | Optional GitHub Actions cache server, in the controller's namespace: see [Actions cache](#actions-cache). |
 | `Controller.priorityClassName`, `Controller.resources` | The controller manager pod's PriorityClass and its requests and limits. See [Priority and resources](#priority-and-resources-of-arcs-own-pods). |
 | `Pool` (component) | One organisation's runners on one machine, named `<machine>-<os>-<arch>`: credentials, runner group, scale set, the rootless podman sidecar, the job-started hook and an optional NetworkPolicy. |
 | `Pool.gateClaim` | `{agentNamespace: "arc-systems"}` or `{url: "..."}`, exactly one. Every job claims its runner-gate reservation before its first step: fork check, then claim, then `hook.script`. The plugin ships the claim script and sets `RUNNER_GATE_URL` (`http://runner-gate-agent.<agentNamespace>.svc:8080`). A gate that cannot be reached lets the job run; an expired reservation fails it. Off unless set. `agentNamespace` is also the default for `networkPolicy.gateAgentNamespace`; a pool using `url` with a `networkPolicy` must make sure the policy lets its runners reach that address. |
 | `Pool.registryMirror` | `{}`, or `{namespace, upstreams}` (defaults `arc-systems` and docker.io, ghcr.io, quay.io): the podman sidecar pulls those registries' images through that Controller's `registryMirror`, and goes to each registry itself when the mirror cannot answer. With a `networkPolicy`, the runners may reach the mirror's pods. Off unless set. |
+| `Pool.cratesMirror` | `{caCertificate: controller.cratesMirrorCaCertificate}`, and `namespace` (default `arc-systems`): every job's cargo fetches crates.io through that Controller's `cratesMirror`, when it answers. With a `networkPolicy`, the runners may reach the mirror's pods. Off unless set. |
+| `Pool.actionsCache` | `{}`, or `{namespace}` (default `arc-systems`): every job's caches go to that Controller's `actionsCache`, when it answers. With a `networkPolicy`, the runners may reach the server's pods. Off unless set. |
 | `ForkPrApproval` | An organisation's "Approval for running fork pull request workflows from contributors" setting. Deleting the resource leaves the setting as it is, so removing it never loosens an organisation. |
 
 ## Using it
@@ -83,6 +87,78 @@ Ryzen a cached pull took a third to a half of a direct one).
 
 Pools opt in with `Pool.registryMirror`: a `registries.conf.d` drop-in in the podman sidecar lists
 each mirrored registry with its cache as the first mirror and the registry itself as the location.
+
+### Crates mirror
+
+Every runner pod starts with an empty `CARGO_HOME`, so every Rust job downloads its whole lockfile
+from crates.io again: one sparse-index file per crate and every `.crate`. `Controller.cratesMirror`
+is nginx's `proxy_cache` in front of `index.crates.io` and `static.crates.io`, as the Service
+`crates-mirror.<namespace>.svc:443`.
+
+- **HTTPS, with the plugin's own CA.** cargo opens at most two connections per host and gets HTTP/2
+  only over TLS, so over plain HTTP/1.1 a mirror has two requests in flight for thousands of files.
+  On the Ryzen a cold `cargo fetch` of nushell's lockfile (1011 packages) took 39-46 s through a
+  plain-HTTP mirror against 8-19 s from crates.io, and warm fetches stalled to 18 s whenever the
+  index TTL had passed. Over HTTP/2 the same fetch took 14 s cold and 3.9-5.0 s warm, against a
+  median 7.1 s from crates.io. The CA and the server certificate are `tls` provider resources (ten
+  years; Pulumi renews the server certificate in its last 30 days); the Controller's
+  `cratesMirrorCaCertificate` output goes to each Pool's `cratesMirror.caCertificate`.
+- **Index:** each crate's index file is used for `indexTtl` (default `1m`), then served stale while
+  nginx asks crates.io again in the background, so a version published within the TTL can be
+  missing for one more job. The mirror serves its own `config.json`, whose `dl` points back at the
+  mirror, so the `.crate` downloads go through it too.
+- **Crates:** a `.crate` never changes, so `ttl` (default `720h`) is how long one nobody downloads
+  stays. nginx keeps the cache under 90% of `size` (default `20Gi`), least recently used out first.
+  If crates.io fails, cached files still answer.
+- **Anonymous only**, like the registry mirror: crates.io is public and the mirror holds no token.
+
+Pools opt in with `Pool.cratesMirror`. Each job's hook checks that the mirror answers, then writes
+cargo's source replacement into `/home/runner/_work/.cargo/config.toml` (cargo reads source
+replacement only from config files). That is the parent of every checkout, so it covers every step
+and container jobs (`/__w`), and a repository's own `.cargo/config.toml` is nearer and wins. It is
+not `~/.cargo`, which jobs cache with `actions/cache` and restore on runners without the mirror. The
+config also sets:
+
+- `registry.default = "crates-io"`. With crates-io replaced, a plain `cargo publish` (or `yank`,
+  `owner`) refuses: `crates-io is replaced with remote registry crates-mirror; include --registry
+  crates-io`. The default counts as `--registry crates-io`, so publishing still goes to crates.io,
+  with `CARGO_REGISTRY_TOKEN` as before.
+- `http.cainfo`, a bundle of the system's CAs and the mirror's, because cainfo replaces cargo's CA
+  store. A job that sets `CARGO_HTTP_CAINFO` itself replaces this, and then cannot reach the mirror.
+
+A mirror that does not answer leaves cargo on crates.io, and the job runs as without it.
+
+### Actions cache
+
+`Controller.actionsCache` runs [falcondev-oss/github-actions-cache-server](https://github.com/falcondev-oss/github-actions-cache-server)
+10.0.2 as the Service `actions-cache.<namespace>.svc:80`. `actions/cache`, the `actions/setup-*`
+caches and anything else built on `@actions/cache` save and restore there instead of GitHub's
+service: at LAN speed, shared across a repository's workflows and runs, and without GitHub's 10 GB a
+repository. It speaks the cache's v2 Twirp API, the only one GitHub still serves, and forwards the
+rest of the results service, such as artifacts, to GitHub.
+
+- **Scope, as on GitHub.** Every request carries the job's runtime token, a JWT GitHub signs. The
+  server verifies it against `token.actions.githubusercontent.com`'s keys and keys every entry by the
+  token's `repository_id` and cache scopes (the `ac` claim: the job's own ref, which it may write,
+  and the refs it may read). A job cannot restore or overwrite another repository's caches, nor
+  write to another branch. On the Ryzen, repository A's cache was restored by A's other workflow,
+  repository B missed the same key, B's save under that key did not change what A restored, and a
+  request with no token, a garbage token or an unsigned one got 401 (2026-11-28).
+- **Storage:** SQLite and files on one volume of `size` (default `100Gi`). The server keeps finalized
+  entries under 90% of it (`CACHE_MAX_SIZE_BYTES`), least recently used first; local-path does not
+  enforce a volume's size, so this is the limit. An entry nobody saves or restores for `ttl`
+  (default `168h`, GitHub's 7 days) goes.
+
+Pools opt in with `Pool.actionsCache`. The runner gives every action `ACTIONS_RESULTS_URL` from the
+job message, after the job's own environment, so nothing a job or the pod sets reaches an action.
+The pod's start therefore patches `Runner.Worker.dll` as the server's documentation describes: the
+UTF-16 string `ACTIONS_RESULTS_URL` becomes `ACTIONS_RESULTS_ORL`, the same length, so the runner
+sets a name nobody reads. The pod sets `ACTIONS_RESULTS_URL` to GitHub's own
+(`https://results-receiver.actions.githubusercontent.com/`, the value the runner would set), and each
+job's hook replaces it with the server's through `GITHUB_ENV` when the server answers. A server that
+is down costs a job nothing: its caches and artifacts go to GitHub as without the cache. ARC
+registers runners with self-update off, so the patch stays; a runner image whose string differs
+leaves the runner unpatched, and caches go to GitHub.
 
 ### Priority and resources of ARC's own pods
 

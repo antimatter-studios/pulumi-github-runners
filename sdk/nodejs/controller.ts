@@ -24,6 +24,10 @@ export class Controller extends pulumi.ComponentResource {
         return obj['__pulumiType'] === Controller.__pulumiType;
     }
 
+    /**
+     * The crates mirror's CA certificate (PEM), for each Pool's cratesMirror.caCertificate. Empty without cratesMirror.
+     */
+    declare public /*out*/ readonly cratesMirrorCaCertificate: pulumi.Output<string>;
     declare public readonly namespace: pulumi.Output<string>;
 
     /**
@@ -37,6 +41,8 @@ export class Controller extends pulumi.ComponentResource {
         let resourceInputs: pulumi.Inputs = {};
         opts = opts || {};
         if (!opts.id) {
+            resourceInputs["actionsCache"] = args?.actionsCache;
+            resourceInputs["cratesMirror"] = args?.cratesMirror;
             resourceInputs["createNamespace"] = args?.createNamespace;
             resourceInputs["devicePluginImage"] = args?.devicePluginImage;
             resourceInputs["devices"] = args?.devices;
@@ -48,7 +54,9 @@ export class Controller extends pulumi.ComponentResource {
             resourceInputs["registryMirror"] = args?.registryMirror;
             resourceInputs["resources"] = args?.resources;
             resourceInputs["version"] = args?.version;
+            resourceInputs["cratesMirrorCaCertificate"] = undefined /*out*/;
         } else {
+            resourceInputs["cratesMirrorCaCertificate"] = undefined /*out*/;
             resourceInputs["namespace"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);
@@ -60,6 +68,14 @@ export class Controller extends pulumi.ComponentResource {
  * The set of arguments for constructing a Controller resource.
  */
 export interface ControllerArgs {
+    /**
+     * A GitHub Actions cache server (falcondev-oss/github-actions-cache-server) in the controller's namespace, as the Service actions-cache:80, for pools with actionsCache set: caches stay in the cluster, shared across a repository's workflows and runs, per repository and branch as on GitHub. Off unless set.
+     */
+    actionsCache?: inputs.ActionsCacheArgs;
+    /**
+     * A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the HTTPS Service crates-mirror:443 with its own CA (the cratesMirrorCaCertificate output), for pools with cratesMirror set. Off unless set.
+     */
+    cratesMirror?: inputs.CratesMirrorArgs;
     /**
      * Create the namespace. Default true. False uses an existing namespace as it is: it must exist. Setting false on a Controller that created its namespace deletes that namespace and everything in it.
      */

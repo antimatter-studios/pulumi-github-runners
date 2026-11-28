@@ -68,6 +68,10 @@ done
 docker exec "$node" ctr -n k8s.io images tag --force "$stand_in" "$agent_image"
 kubectl wait --for=condition=Ready node --all --timeout=120s >/dev/null
 
+# The crates mirror's default image, which check_caches' probe also runs.
+images="$(jq -n --arg mirror "$(sed -n 's/^const DefaultCratesMirrorImage = "\(.*\)"$/\1/p' "$root/provider/crates.go")" '{mirror: $mirror}')"
+[ "$(jq -r .mirror <<<"$images")" != "" ] || fail "no DefaultCratesMirrorImage in provider/crates.go"
+
 step "plugin"
 (cd "$root/provider" && go build -o bin/pulumi-resource-github-runners ./cmd/pulumi-resource-github-runners)
 pulumi plugin install resource github-runners 0.0.0-dev -f "$root/provider/bin/pulumi-resource-github-runners"
@@ -126,6 +130,40 @@ check_metrics_policy() {
   done < <(jq -c '.spec.ingress[0].from[]' <<<"$policy")
   [ -n "$admitted" ] || fail "arc-metrics admits no source selecting the GateAgent's pods: $(jq -c '.spec.ingress[0].from' <<<"$policy")"
   pass "monitoring NetworkPolicy arc-metrics admits the GateAgent's pods on 8080"
+}
+
+# The caches from a pod in the pool's namespace, so through its NetworkPolicy: the crates mirror over
+# HTTP/2 with the CA the pool's hooks carry, a real crates.io index file through it, and the actions
+# cache's health. The probe runs the mirror's own image, which has curl and is on the node already.
+check_caches() {
+  local d ca out
+  for d in crates-mirror actions-cache; do
+    kubectl wait --for=condition=Available "deployment/$d" -n arc-systems --timeout=180s >/dev/null || fail "Deployment $d is not Available"
+    pass "Deployment $d is Available"
+  done
+  ca="$(kubectl get configmap arc-runner-hooks -n arc-runners-it -o jsonpath='{.data.crates-mirror-ca\.pem}')"
+  [ -n "$ca" ] && [ "$ca" = "$(pulumi stack output cratesMirrorCaCertificate --show-secrets)" ] ||
+    fail "the pool's hooks do not carry the Controller's cratesMirrorCaCertificate"
+  pass "the pool's hooks carry the mirror's CA"
+  kubectl get networkpolicy runners-egress -n arc-runners-it -o json | jq -e '
+    any(.spec.egress[]; .to[0].podSelector.matchLabels.app == "crates-mirror" and .ports == [{protocol: "TCP", port: 8443}]) and
+    any(.spec.egress[]; .to[0].podSelector.matchLabels.app == "actions-cache" and .ports == [{protocol: "TCP", port: 3000}])
+  ' >/dev/null || fail "runners-egress does not admit the caches"
+  out="$(kubectl run cache-probe -n arc-runners-it --rm -i --restart=Never --quiet --image="$(jq -r .mirror <<<"$images")" --overrides='{
+    "spec": {
+      "securityContext": {"runAsNonRoot": true, "runAsUser": 101},
+      "volumes": [{"name": "hooks", "configMap": {"name": "arc-runner-hooks"}}],
+      "containers": [{
+        "name": "cache-probe", "image": "'"$(jq -r .mirror <<<"$images")"'",
+        "command": ["sh", "-c", "m=https://crates-mirror.arc-systems.svc; c=/hooks/crates-mirror-ca.pem; curl -fsS --http2 --cacert $c -o /dev/null -w \"healthz http/%{http_version}\\n\" $m/healthz && curl -fsS --cacert $c $m/index/config.json && curl -fsS --cacert $c -o /dev/null -w \"serde index %{http_code}\\n\" $m/index/se/rd/serde && curl -fsS http://actions-cache.arc-systems.svc/health && echo"],
+        "volumeMounts": [{"name": "hooks", "mountPath": "/hooks"}]
+      }]
+    }}' 2>&1)" || fail "cache probe: $out"
+  grep -q '^healthz http/2$' <<<"$out" || fail "the crates mirror does not speak HTTP/2: $out"
+  grep -q '"dl":"https://crates-mirror.arc-systems.svc/crates/{crate}/{crate}-{version}.crate"' <<<"$out" || fail "the mirror's config.json: $out"
+  grep -q '^serde index 200$' <<<"$out" || fail "the mirror did not fetch crates.io's index: $out"
+  grep -q '^healthy$' <<<"$out" || fail "the actions cache's health: $out"
+  pass "from the pool's namespace: the crates mirror over HTTP/2 (and crates.io through it), the actions cache"
 }
 
 check_deployed() {
@@ -198,6 +236,7 @@ check_deployed() {
   pass "agent NetworkPolicy runner-gate-agent admits pool namespaces on 8080"
 
   check_metrics_policy
+  check_caches
 
   # Every binding to the agent's service account, cluster-wide: exactly these three.
   local bindings
