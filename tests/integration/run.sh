@@ -172,11 +172,22 @@ for u in "$m" "$a"; do
   nslookup "$h." >/dev/null 2>&1 && echo "absolute $h."
 done
 getent hosts crates-mirror.arc-systems.svc >/dev/null; echo "musl short name exit $?"
-curl -fsS -o /dev/null -w "healthz %{scheme} %{http_code}\n" $m/healthz &&
-curl -fsS $m/index/config.json &&
-curl -fsS -o /dev/null -w "serde index %{http_code}\n" $m/index/se/rd/serde &&
-curl -fsS -o /dev/null -w "serde crate %{http_code}\n" $m/crates/serde/serde-1.0.200.crate &&
-curl -fsS "${a}health" && echo'
+# A new pod can lose its first requests while its network policy is put in place, so each check is tried
+# until it answers as expected, up to 10 times 3 s apart, and every failed try is printed.
+try() {
+  want=$1; shift; n=1
+  while :; do
+    got=$("$@" 2>&1) && printf "%s\n" "$got" | grep -q "$want" && { printf "%s\n" "$got"; return 0; }
+    echo "try $n of 10 failed: $*: $got"
+    [ "$n" -ge 10 ] && return 1
+    n=$((n + 1)); sleep 3
+  done
+}
+try "^healthz http 200$" curl -fsS -o /dev/null -w "healthz %{scheme} %{http_code}" $m/healthz &&
+try "\"dl\"" curl -fsS $m/index/config.json &&
+try "^serde index 200$" curl -fsS -o /dev/null -w "serde index %{http_code}" $m/index/se/rd/serde &&
+try "^serde crate 200$" curl -fsS -o /dev/null -w "serde crate %{http_code}" $m/crates/serde/serde-1.0.200.crate &&
+try "^healthy$" curl -fsS "${a}health"'
   overrides="$(jq -n --arg image "$(jq -r .mirror <<<"$images")" --arg probe "$probe" --arg crates "$crates_url" --arg cache "$cache_url" '{
     spec: {
       securityContext: {runAsNonRoot: true, runAsUser: 101},
@@ -186,8 +197,19 @@ curl -fsS "${a}health" && echo'
         env: [{name: "CRATES", value: $crates}, {name: "CACHE", value: $cache}]
       }]
     }}')"
-  out="$(kubectl run cache-probe -n arc-runners-it --rm -i --restart=Never --quiet --image="$(jq -r .mirror <<<"$images")" --overrides="$overrides" 2>&1)" ||
-    fail "cache probe: $out"
+  # Not `kubectl run --rm -i`: its attached stream can lose the end of a pod's output when the pod exits
+  # quickly, which failed checks that had passed. The pod runs to completion and its whole log is read.
+  kubectl delete pod cache-probe -n arc-runners-it --ignore-not-found --wait >/dev/null
+  kubectl run cache-probe -n arc-runners-it --restart=Never --quiet --image="$(jq -r .mirror <<<"$images")" --overrides="$overrides" >/dev/null
+  phase=""
+  for _ in $(seq 1 60); do
+    phase="$(kubectl get pod cache-probe -n arc-runners-it -o jsonpath='{.status.phase}')"
+    [[ $phase == Succeeded || $phase == Failed ]] && break
+    sleep 2
+  done
+  out="$(kubectl logs cache-probe -n arc-runners-it 2>&1)"
+  kubectl delete pod cache-probe -n arc-runners-it --wait=false >/dev/null
+  [[ $phase == Succeeded ]] || fail "cache probe ($phase): $out"
   grep -qx 'getent on musl' <<<"$out" || fail "the probe's getent is not on musl: $out"
   grep -qx 'ndots:1' <<<"$out" || fail "the probe does not have the runner pods' ndots:1: $out"
   # getent's 2: the name is not found.
