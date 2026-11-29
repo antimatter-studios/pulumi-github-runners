@@ -172,11 +172,22 @@ for u in "$m" "$a"; do
   nslookup "$h." >/dev/null 2>&1 && echo "absolute $h."
 done
 getent hosts crates-mirror.arc-systems.svc >/dev/null; echo "musl short name exit $?"
-curl -fsS -o /dev/null -w "healthz %{scheme} %{http_code}\n" $m/healthz &&
-curl -fsS $m/index/config.json &&
-curl -fsS -o /dev/null -w "serde index %{http_code}\n" $m/index/se/rd/serde &&
-curl -fsS -o /dev/null -w "serde crate %{http_code}\n" $m/crates/serde/serde-1.0.200.crate &&
-curl -fsS "${a}health" && echo'
+# A new pod can lose its first requests while its network policy is put in place, so each check is tried
+# until it answers as expected, up to 10 times 3 s apart, and every failed try is printed.
+try() {
+  want=$1; shift; n=1
+  while :; do
+    got=$("$@" 2>&1) && printf "%s\n" "$got" | grep -q "$want" && { printf "%s\n" "$got"; return 0; }
+    echo "try $n of 10 failed: $*: $got"
+    [ "$n" -ge 10 ] && return 1
+    n=$((n + 1)); sleep 3
+  done
+}
+try "^healthz http 200$" curl -fsS -o /dev/null -w "healthz %{scheme} %{http_code}" $m/healthz &&
+try "\"dl\"" curl -fsS $m/index/config.json &&
+try "^serde index 200$" curl -fsS -o /dev/null -w "serde index %{http_code}" $m/index/se/rd/serde &&
+try "^serde crate 200$" curl -fsS -o /dev/null -w "serde crate %{http_code}" $m/crates/serde/serde-1.0.200.crate &&
+try "^healthy$" curl -fsS "${a}health"'
   overrides="$(jq -n --arg image "$(jq -r .mirror <<<"$images")" --arg probe "$probe" --arg crates "$crates_url" --arg cache "$cache_url" '{
     spec: {
       securityContext: {runAsNonRoot: true, runAsUser: 101},
