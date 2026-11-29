@@ -597,9 +597,6 @@ const (
 	maxRunnersAgentValue      = "true"
 )
 
-// maxRunnersValuePath is the Helm value Pulumi stops managing once the agent owns maxRunners.
-const maxRunnersValuePath = "values.maxRunners"
-
 func agentOwnsMaxRunners(a PoolArgs) bool {
 	return a.MaxRunnersAgent != nil && a.MaxRunnersAgent.Enabled != nil && *a.MaxRunnersAgent.Enabled
 }
@@ -615,9 +612,11 @@ func scaleSetValues(a PoolArgs, secretName string, runnerGroup string) map[strin
 		"template":           podTemplate(a),
 	}
 	if agentOwnsMaxRunners(a) {
-		// The agent writes the live value; maxRunners is only where a new scale set starts, and
-		// NewPool tells Pulumi to ignore later changes to it. The marker is an annotation the chart
-		// puts on the AutoscalingRunnerSet alone, which is what the agent lists.
+		// The agent writes the live value. This is where a new scale set starts; NewPool replaces
+		// it with the live value once the scale set exists. maxRunners is never left out: ARC reads
+		// a missing one as unlimited. The marker is an annotation the chart puts on the
+		// AutoscalingRunnerSet alone, which is what the agent lists.
+		v["maxRunners"] = agentStartMaxRunners(a)
 		v["resourceMeta"] = map[string]any{"autoscalingRunnerSet": map[string]any{
 			"annotations": map[string]any{maxRunnersAgentAnnotation: maxRunnersAgentValue},
 		}}
@@ -689,6 +688,9 @@ func checkPool(a PoolArgs) error {
 		return fmt.Errorf("pool %s: %w", a.ID, err)
 	}
 	minR, maxR := intOr(a.MinRunners, 0), intOr(a.MaxRunners, 2)
+	if agentOwnsMaxRunners(a) {
+		maxR = agentStartMaxRunners(a)
+	}
 	if minR < 0 {
 		return fmt.Errorf("pool %s: minRunners must not be negative", a.ID)
 	}

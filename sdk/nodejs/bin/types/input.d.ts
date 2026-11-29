@@ -281,7 +281,7 @@ export interface PoolHookArgs {
 }
 export interface PoolMaxRunnersAgentArgs {
     /**
-     * Let the runner-gate agent own the live maxRunners. Default false. The AutoscalingRunnerSet is marked with the annotation runners.antimatter.studios/max-runners-agent, maxRunners is written only when the scale set is created, and Pulumi ignores the live field after that.
+     * Let the runner-gate agent own the live maxRunners. Default false. The AutoscalingRunnerSet is marked with the annotation runners.antimatter.studios/max-runners-agent. A new scale set starts at maxRunners (default 1); after that each deploy reads the live spec.maxRunners from the cluster, through the pool's kubernetes provider, and renders that value, so the Helm upgrade leaves the agent's value as it is. A failed read stops the deploy.
      */
     enabled?: boolean;
 }

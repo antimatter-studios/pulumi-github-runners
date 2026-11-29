@@ -1,7 +1,6 @@
 package githubrunners
 
 import (
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -205,26 +204,22 @@ func TestPoolWithAGateClaim(t *testing.T) {
 	}
 }
 
-// With the agent owning the live maxRunners, Pulumi must not manage the field after creation: a
-// deploy after the agent has changed it would otherwise put it back. The declared maxRunners is the
-// value the scale set starts at, not a cap, and the scale set carries the agent's marker.
+// With the agent owning the live maxRunners, a deploy renders the value live in the cluster, so the
+// Helm upgrade writes back what is already there. Nothing is ignored: an ignored value is the stale
+// one in Pulumi's state, which the upgrade would write over the agent's. See livemaxrunners_test.go.
 func TestPulumiLetsTheAgentOwnTheLiveMaxRunners(t *testing.T) {
+	fakeLiveMaxRunners(t, fakeScaleSet{value: 7, found: true})
 	a := withApp(basePool())
+	a.MaxRunners = ip(16)
+	a.MaxRunnersAgent = &PoolMaxRunnersAgent{Enabled: bp(true)}
 	release := runPool(t, a).find(t, "kubernetes:helm.sh/v3:Release", "-scale-set")
 	if len(release.ignoreChanges) != 0 {
-		t.Fatalf("by default Pulumi owns maxRunners, but ignores %v", release.ignoreChanges)
-	}
-
-	a.MaxRunners = ip(8)
-	a.MaxRunnersAgent = &PoolMaxRunnersAgent{Enabled: bp(true)}
-	release = runPool(t, a).find(t, "kubernetes:helm.sh/v3:Release", "-scale-set")
-	if !reflect.DeepEqual(release.ignoreChanges, []string{"values.maxRunners"}) {
-		t.Fatalf("ignoreChanges %v, want only values.maxRunners", release.ignoreChanges)
+		t.Fatalf("ignoreChanges %v: Pulumi would re-send its stale maxRunners", release.ignoreChanges)
 	}
 	values := release.inputs["values"].ObjectValue()
 	annotations := values["resourceMeta"].ObjectValue()["autoscalingRunnerSet"].ObjectValue()["annotations"].ObjectValue()
-	if values["maxRunners"].NumberValue() != 8 || annotations[maxRunnersAgentAnnotation].StringValue() != "true" || len(annotations) != 1 {
-		t.Fatalf("values %v: want maxRunners 8 as the start value and only the agent's marker", values)
+	if values["maxRunners"].NumberValue() != 7 || annotations[maxRunnersAgentAnnotation].StringValue() != "true" || len(annotations) != 1 {
+		t.Fatalf("values %v: want the live maxRunners 7 and only the agent's marker", values)
 	}
 }
 

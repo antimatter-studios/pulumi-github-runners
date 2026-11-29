@@ -158,9 +158,9 @@ type PoolGateClaim struct {
 }
 
 // PoolMaxRunnersAgent hands the pool's live maxRunners to the runner-gate agent (#25), which grows
-// and shrinks it with the machines' load. maxRunners becomes only where a new scale set starts: Pulumi
-// writes the live field once, when it creates the scale set, and never again, so a deploy does not
-// undo the agent. Nothing here caps the agent.
+// and shrinks it with the machines' load. maxRunners becomes only where a new scale set starts: every
+// deploy reads the scale set's live maxRunners and renders that value, so the Helm upgrade writes
+// back what is already there and never undoes the agent. Nothing here caps the agent.
 type PoolMaxRunnersAgent struct {
 	Enabled *bool `pulumi:"enabled,optional"`
 }
@@ -219,7 +219,7 @@ func (a *PoolArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.Token, "Alternative fine-grained PAT for ARC and the optional runner group. Set exactly one of app or token. For ARC, grant Self-hosted runners read and write, and repository Administration read.")
 	an.Describe(&a.RunnerGroup, "The organisation's runner group the runners join, created with the pool's GitHub App or PAT. Requires an organisation configUrl.")
 	an.Describe(&a.MinRunners, "Idle runners kept ready. Default 0.")
-	an.Describe(&a.MaxRunners, "Jobs at once. Default 2. With maxRunnersAgent enabled, only the value a new scale set starts at: the agent then owns it, and a later change here is not applied.")
+	an.Describe(&a.MaxRunners, "Jobs at once. Default 2. With maxRunnersAgent enabled, only where a new scale set starts (default 1, or minRunners if higher), not a ceiling: the agent owns the live value, every deploy keeps the value live in the cluster, and a later change here is not applied.")
 	an.Describe(&a.Image, "The runner image, pinned by digest. Default: the antimatter actions-runner image.")
 	an.Describe(&a.RegistryMirror, "Pull images from the mirrored registries through the Controller's registryMirror, falling back to each registry itself when the mirror cannot answer. Off unless set. With a networkPolicy, runners may reach the mirror's pods whether or not this is set.")
 	an.Describe(&a.CratesMirror, "Fetch crates.io through the Controller's cratesMirror: each job's hook checks the mirror answers, then writes cargo's source replacement into the runner's work directory (/home/runner/_work/.cargo/config.toml), with registry.default = crates-io so cargo publish still goes to crates.io. A mirror that does not answer leaves cargo on crates.io. Off unless set. With a networkPolicy, runners may reach the mirror's pods whether or not this is set, so turning it off does not cut off running jobs.")
@@ -240,7 +240,7 @@ func (a *PoolArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.Hook, "What runs before every job's first step.")
 	an.Describe(&a.NetworkPolicy, "Keep runner pods off private addresses.")
 	an.Describe(&a.ListenerScrapeAnnotations, "Put prometheus.io/scrape, port and path annotations on the pool's listener pod, for a scraper that discovers pods by them. Default false. Needs the Controller's listener metrics.")
-	an.Describe(&a.MaxRunnersAgent, "Let the runner-gate agent set the live maxRunners from the cluster's load, with no cap. Off unless enabled.")
+	an.Describe(&a.MaxRunnersAgent, "Let the runner-gate agent set the live maxRunners from the cluster's load, with no cap. Off unless enabled. Each deploy then reads the scale set's live maxRunners through the pool's kubernetes provider and keeps it.")
 	an.Describe(&a.Slots, "Take one of the node's runner slots per runner pod, so runners are placed only where the node's load leaves room. Off unless enabled.")
 	an.Describe(&a.ListenerPriorityClassName, "The PriorityClass of the pool's listener pod, which ARC's controller runs to take the pool's jobs, e.g. a high one so runners cannot starve it. Default: none. The class must exist.")
 	an.Describe(&a.ListenerResources, "The listener container's requests and limits. Default: none.")
@@ -258,7 +258,7 @@ func (s *PoolSlots) Annotate(an infer.Annotator) {
 }
 
 func (m *PoolMaxRunnersAgent) Annotate(an infer.Annotator) {
-	an.Describe(&m.Enabled, "Let the runner-gate agent own the live maxRunners. Default false. The AutoscalingRunnerSet is marked with the annotation "+maxRunnersAgentAnnotation+", maxRunners is written only when the scale set is created, and Pulumi ignores the live field after that.")
+	an.Describe(&m.Enabled, "Let the runner-gate agent own the live maxRunners. Default false. The AutoscalingRunnerSet is marked with the annotation "+maxRunnersAgentAnnotation+". A new scale set starts at maxRunners (default 1); after that each deploy reads the live spec.maxRunners from the cluster, through the pool's kubernetes provider, and renders that value, so the Helm upgrade leaves the agent's value as it is. A failed read stops the deploy.")
 }
 
 func (p *PoolNetworkPolicy) Annotate(an infer.Annotator) {

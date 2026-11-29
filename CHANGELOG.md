@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Fixed:** with `Pool.maxRunnersAgent`, a deploy no longer changes the scale set's live
+  `maxRunners`. The Helm release ignored changes to `values.maxRunners`, so Pulumi kept the value from
+  its state, and a deploy that changed anything else in the pool's release sent that stale value (16
+  or 12 on the Ryzen) over the agent's live one (e.g. 7) until the agent set it again. Each deploy now
+  reads the AutoscalingRunnerSet's live `spec.maxRunners` through the pool's kubernetes provider and
+  renders that value; a new scale set starts at `maxRunners`, now 1 by default with the agent. A failed
+  read stops the deploy. `maxRunners` is still always in the values, since ARC reads a missing one as
+  unlimited. Pools without `maxRunnersAgent` are unchanged.
+
 - The podman sidecar's containers may call `io_pgetevents` and `io_pgetevents_time64`. podman
   6.1.3's default seccomp profile refuses both with EPERM, where Docker's default profile allows
   them, and Debian 13's libaio (libaio1t64 0.3.113-8) makes `io_getevents` with no timeout the

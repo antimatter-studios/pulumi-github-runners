@@ -716,7 +716,8 @@ func TestTheAgentStartsAPoolAtMaxRunnersWithNoCap(t *testing.T) {
 		min, max *int
 		wantMax  int
 	}{
-		{"default", nil, nil, 2},
+		{"default", nil, nil, 1},
+		{"default below minRunners", ip(2), nil, 2},
 		{"declared", nil, ip(6), 6},
 		{"start at minRunners", ip(3), ip(3), 3},
 	} {
