@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Breaking: the package is renamed `pipeline-runners`** (#67). It holds both kinds of CI runner, GitHub's and
+  Gitea's. Every token moves from `github-runners:index:<Type>` to `pipeline-runners:index:<Type>`, and the GitHub
+  resources get clear names: `Pool` is now `GithubRunnerPool` and `Controller` is now `GithubRunnerController`
+  (`GateAgent` and `ForkPrApproval` keep theirs). Also renamed: the plugin binary (`pulumi-resource-pipeline-runners`),
+  the Go module (`github.com/antimatter-studios/pulumi-pipeline-runners/sdk/go`, package `pipelinerunners`), the npm
+  package (`@antimatter-studios/pipeline-runners`) and the repository. Labels and annotations on cluster objects
+  (`github-runners.antimatter.studios/*`) do not change. To move a stack without replacing anything, give each
+  top-level resource an alias to its old type, e.g. `pulumi.Aliases([]pulumi.Alias{{Type:
+  pulumi.String("github-runners:index:Pool")}})`; its children follow their parent's alias. Remove the aliases
+  after one deploy.
+
+- `GiteaRunnerPool`: Gitea Actions runners for one repository, organisation, user or instance, as a
+  fixed-size StatefulSet with a persistent registration per runner, `docker://` labels (a podman
+  volume per runner) or `:host` labels (your own image), rootless podman or privileged dind, a hard
+  spread across hosts, no resource limits and no API token by default.
+
 - **Fixed:** with `Pool.maxRunnersAgent`, a deploy no longer changes the scale set's live
   `maxRunners`. The Helm release ignored changes to `values.maxRunners`, so Pulumi kept the value from
   its state, and a deploy that changed anything else in the pool's release sent that stale value (16

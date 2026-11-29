@@ -155,6 +155,13 @@ export interface GitHubAppArgs {
     privateKey: pulumi.Input<string>;
 }
 
+export interface GiteaContainerResourcesArgs {
+    cpuLimit?: string;
+    cpuRequest?: string;
+    memoryLimit?: string;
+    memoryRequest?: string;
+}
+
 export interface MetricsSourceArgs {
     /**
      * Labels of the scraper's namespace. Unset, podLabels select only pods in the controller's namespace.

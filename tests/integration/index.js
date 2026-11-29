@@ -13,7 +13,7 @@ const manageMaxRunners = config.requireBoolean("manageMaxRunners");
 // Changes the pool's chart values without touching maxRunners, so a deploy upgrades the Helm release.
 const poolRevision = config.get("poolRevision") ?? "1";
 
-const controller = new runners.Controller("controller", {
+const controller = new runners.GithubRunnerController("controller", {
     // A device that does not exist: the plugin's DaemonSet still runs and offers none of it.
     devices: [{ name: "fake", paths: ["/dev/integration-fake"], count: 4 }],
     // A small image, so the DaemonSet becomes ready in seconds rather than pulling the runner image.
@@ -28,7 +28,7 @@ const controller = new runners.Controller("controller", {
     actionsCache: { size: "1Gi" },
 });
 
-const pool = new runners.Pool("pool", {
+const pool = new runners.GithubRunnerPool("pool", {
     poolId: "it",
     configUrl: "https://github.com/integration-test-org",
     scaleSetName: "kind-linux-x64",

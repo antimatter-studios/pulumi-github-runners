@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 import (
 	"encoding/base64"
@@ -22,7 +22,7 @@ import (
 // sees, so only this path catches it.
 
 // upstream stands for a resource the program created first, such as a Pool or a Controller.
-const upstream = urn.URN("urn:pulumi:stack::project::github-runners:index:Pool::runners-acme")
+const upstream = urn.URN("urn:pulumi:stack::project::pipeline-runners:index:GithubRunnerPool::runners-acme")
 
 func construct(t *testing.T, typ string, inputs map[string]property.Value, dryRun bool) (*mocks, p.ConstructResponse) {
 	t.Helper()
@@ -33,7 +33,7 @@ func construct(t *testing.T, typ string, inputs map[string]property.Value, dryRu
 		t.Fatal(err)
 	}
 	resp, err := server.Construct(p.ConstructRequest{
-		Urn:    resource.NewURN("stack", "project", "", tokens.Type("github-runners:index:"+typ), "under-test"),
+		Urn:    resource.NewURN("stack", "project", "", tokens.Type("pipeline-runners:index:"+typ), "under-test"),
 		Inputs: property.NewMap(inputs),
 		DryRun: dryRun,
 	})
@@ -156,7 +156,7 @@ func TestPoolTakesOutputs(t *testing.T) {
 	}
 	for name, app := range cases {
 		t.Run(name, func(t *testing.T) {
-			m, _ := construct(t, "Pool", map[string]property.Value{
+			m, _ := construct(t, "GithubRunnerPool", map[string]property.Value{
 				"poolId":       str("acme"),
 				"configUrl":    str("https://github.com/acme"),
 				"scaleSetName": str("ryzen-linux-x64"),
@@ -189,7 +189,7 @@ func TestPoolTakesOutputs(t *testing.T) {
 }
 
 func TestPoolTakesASecretToken(t *testing.T) {
-	m, _ := construct(t, "Pool", map[string]property.Value{
+	m, _ := construct(t, "GithubRunnerPool", map[string]property.Value{
 		"poolId":       str("acme"),
 		"configUrl":    str("https://github.com/acme"),
 		"scaleSetName": str("ryzen-linux-x64"),
@@ -226,7 +226,7 @@ func TestPoolTakesAGateClaimFromOutputs(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			m, _ := construct(t, "Pool", map[string]property.Value{
+			m, _ := construct(t, "GithubRunnerPool", map[string]property.Value{
 				"poolId":        str("acme"),
 				"configUrl":     str("https://github.com/acme"),
 				"scaleSetName":  str("ryzen-linux-x64"),
@@ -249,7 +249,7 @@ func TestPoolTakesAGateClaimFromOutputs(t *testing.T) {
 func TestPoolPreviewsWithAnUnknownGateClaim(t *testing.T) {
 	for _, field := range []string{"url", "agentNamespace"} {
 		t.Run(field, func(t *testing.T) {
-			m, _ := construct(t, "Pool", map[string]property.Value{
+			m, _ := construct(t, "GithubRunnerPool", map[string]property.Value{
 				"poolId":        str("acme"),
 				"configUrl":     str("https://github.com/acme"),
 				"scaleSetName":  str("ryzen-linux-x64"),
@@ -263,7 +263,7 @@ func TestPoolPreviewsWithAnUnknownGateClaim(t *testing.T) {
 }
 
 func TestControllerMonitoringTakesOutputs(t *testing.T) {
-	m, _ := construct(t, "Controller", map[string]property.Value{
+	m, _ := construct(t, "GithubRunnerController", map[string]property.Value{
 		"monitoring": property.New(map[string]property.Value{
 			"dashboard": property.New(map[string]property.Value{"namespace": fromUpstream(str("grafana"))}),
 			"networkPolicy": property.New(map[string]property.Value{

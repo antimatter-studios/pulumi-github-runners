@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 import (
 	"encoding/base64"
@@ -147,7 +147,7 @@ func TestGateAgent(t *testing.T) {
 	if err != nil || !out.Known || out.Secret || out.Value != "http://runner-gate-agent.gate.svc:8080" {
 		t.Fatalf("claimUrl = %+v, err = %v", out, err)
 	}
-	m.find(t, "github-runners:index:GateAgent", "homelab")
+	m.find(t, "pipeline-runners:index:GateAgent", "homelab")
 
 	token := m.find(t, "kubernetes:core/v1:Secret", "-token")
 	checkGateAgentMetadata(t, token, "runner-gate-agent", "gate")

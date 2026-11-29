@@ -25,27 +25,27 @@ var __importStar = (this && this.__importStar) || function (mod) {
     return result;
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.Pool = void 0;
+exports.GithubRunnerPool = void 0;
 const pulumi = __importStar(require("@pulumi/pulumi"));
 const utilities = __importStar(require("./utilities"));
 /**
  * One organisation's self-hosted runners on one machine: credentials, runner group, scale set, Docker sidecar and job-started hook.
  */
-class Pool extends pulumi.ComponentResource {
+class GithubRunnerPool extends pulumi.ComponentResource {
     /** @internal */
-    static __pulumiType = 'github-runners:index:Pool';
+    static __pulumiType = 'pipeline-runners:index:GithubRunnerPool';
     /**
-     * Returns true if the given object is an instance of Pool.  This is designed to work even
+     * Returns true if the given object is an instance of GithubRunnerPool.  This is designed to work even
      * when multiple copies of the Pulumi SDK have been loaded into the same process.
      */
     static isInstance(obj) {
         if (obj === undefined || obj === null) {
             return false;
         }
-        return obj['__pulumiType'] === Pool.__pulumiType;
+        return obj['__pulumiType'] === GithubRunnerPool.__pulumiType;
     }
     /**
-     * Create a Pool resource with the given unique name, arguments, and options.
+     * Create a GithubRunnerPool resource with the given unique name, arguments, and options.
      *
      * @param name The _unique_ name of the resource.
      * @param args The arguments to use to populate this resource's properties.
@@ -112,8 +112,8 @@ class Pool extends pulumi.ComponentResource {
             resourceInputs["scaleSetName"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);
-        super(Pool.__pulumiType, name, resourceInputs, opts, true /*remote*/);
+        super(GithubRunnerPool.__pulumiType, name, resourceInputs, opts, true /*remote*/);
     }
 }
-exports.Pool = Pool;
-//# sourceMappingURL=pool.js.map
+exports.GithubRunnerPool = GithubRunnerPool;
+//# sourceMappingURL=githubRunnerPool.js.map

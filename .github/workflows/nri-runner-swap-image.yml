@@ -81,7 +81,7 @@ jobs:
             ${{ env.REGISTRY_IMAGE }}:${{ steps.tag.outputs.tag }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=containerd NRI plugin giving the containers of annotated pods a fixed swap (github-runners Controller.swapPlugin)
+            org.opencontainers.image.description=containerd NRI plugin giving the containers of annotated pods a fixed swap (pipeline-runners Controller.swapPlugin)
 
       - name: Image reference for Controller.swapPlugin.image
         if: github.event_name != 'pull_request'

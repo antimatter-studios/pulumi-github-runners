@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 // privateRanges are the addresses runner pods may not reach by default: the LAN, the cluster's own
 // pod and service networks, carrier-grade NAT and link-local (which includes cloud metadata).

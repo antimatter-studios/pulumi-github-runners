@@ -5,11 +5,6 @@ import * as pulumi from "@pulumi/pulumi";
 import * as utilities from "./utilities";
 
 // Export members:
-export { ControllerArgs } from "./controller";
-export type Controller = import("./controller").Controller;
-export const Controller: typeof import("./controller").Controller = null as any;
-utilities.lazyLoad(exports, ["Controller"], () => require("./controller"));
-
 export { ForkPrApprovalArgs } from "./forkPrApproval";
 export type ForkPrApproval = import("./forkPrApproval").ForkPrApproval;
 export const ForkPrApproval: typeof import("./forkPrApproval").ForkPrApproval = null as any;
@@ -20,10 +15,20 @@ export type GateAgent = import("./gateAgent").GateAgent;
 export const GateAgent: typeof import("./gateAgent").GateAgent = null as any;
 utilities.lazyLoad(exports, ["GateAgent"], () => require("./gateAgent"));
 
-export { PoolArgs } from "./pool";
-export type Pool = import("./pool").Pool;
-export const Pool: typeof import("./pool").Pool = null as any;
-utilities.lazyLoad(exports, ["Pool"], () => require("./pool"));
+export { GiteaRunnerPoolArgs } from "./giteaRunnerPool";
+export type GiteaRunnerPool = import("./giteaRunnerPool").GiteaRunnerPool;
+export const GiteaRunnerPool: typeof import("./giteaRunnerPool").GiteaRunnerPool = null as any;
+utilities.lazyLoad(exports, ["GiteaRunnerPool"], () => require("./giteaRunnerPool"));
+
+export { GithubRunnerControllerArgs } from "./githubRunnerController";
+export type GithubRunnerController = import("./githubRunnerController").GithubRunnerController;
+export const GithubRunnerController: typeof import("./githubRunnerController").GithubRunnerController = null as any;
+utilities.lazyLoad(exports, ["GithubRunnerController"], () => require("./githubRunnerController"));
+
+export { GithubRunnerPoolArgs } from "./githubRunnerPool";
+export type GithubRunnerPool = import("./githubRunnerPool").GithubRunnerPool;
+export const GithubRunnerPool: typeof import("./githubRunnerPool").GithubRunnerPool = null as any;
+utilities.lazyLoad(exports, ["GithubRunnerPool"], () => require("./githubRunnerPool"));
 
 export { ProviderArgs } from "./provider";
 export type Provider = import("./provider").Provider;
@@ -42,24 +47,26 @@ const _module = {
     version: utilities.getVersion(),
     construct: (name: string, type: string, urn: string): pulumi.Resource => {
         switch (type) {
-            case "github-runners:index:Controller":
-                return new Controller(name, <any>undefined, { urn })
-            case "github-runners:index:ForkPrApproval":
+            case "pipeline-runners:index:ForkPrApproval":
                 return new ForkPrApproval(name, <any>undefined, { urn })
-            case "github-runners:index:GateAgent":
+            case "pipeline-runners:index:GateAgent":
                 return new GateAgent(name, <any>undefined, { urn })
-            case "github-runners:index:Pool":
-                return new Pool(name, <any>undefined, { urn })
+            case "pipeline-runners:index:GiteaRunnerPool":
+                return new GiteaRunnerPool(name, <any>undefined, { urn })
+            case "pipeline-runners:index:GithubRunnerController":
+                return new GithubRunnerController(name, <any>undefined, { urn })
+            case "pipeline-runners:index:GithubRunnerPool":
+                return new GithubRunnerPool(name, <any>undefined, { urn })
             default:
                 throw new Error(`unknown resource type ${type}`);
         }
     },
 };
-pulumi.runtime.registerResourceModule("github-runners", "index", _module)
-pulumi.runtime.registerResourcePackage("github-runners", {
+pulumi.runtime.registerResourceModule("pipeline-runners", "index", _module)
+pulumi.runtime.registerResourcePackage("pipeline-runners", {
     version: utilities.getVersion(),
     constructProvider: (name: string, type: string, urn: string): pulumi.ProviderResource => {
-        if (type !== "pulumi:providers:github-runners") {
+        if (type !== "pulumi:providers:pipeline-runners") {
             throw new Error(`unknown provider type ${type}`);
         }
         return new Provider(name, <any>undefined, { urn });

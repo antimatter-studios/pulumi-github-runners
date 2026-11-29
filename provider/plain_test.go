@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 import (
 	"context"
@@ -90,9 +90,9 @@ func TestEveryInputTheSDKTakesAsAnOutputTakesOne(t *testing.T) {
 	// and each is typed as intended. Namespaces and URLs another resource produces take Outputs;
 	// the rest decide what is created, or are settings a program writes itself.
 	const (
-		controller = "github-runners:index:Controller."
-		pool       = "github-runners:index:Pool."
-		agent      = "github-runners:index:GateAgent."
+		controller = "pipeline-runners:index:GithubRunnerController."
+		pool       = "pipeline-runners:index:GithubRunnerPool."
+		agent      = "pipeline-runners:index:GateAgent."
 	)
 	for path, wantPlain := range map[string]bool{
 		pool + "gateClaim.url":                                     false,

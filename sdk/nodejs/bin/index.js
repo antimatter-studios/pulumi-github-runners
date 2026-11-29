@@ -25,17 +25,19 @@ var __importStar = (this && this.__importStar) || function (mod) {
     return result;
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.types = exports.Provider = exports.Pool = exports.GateAgent = exports.ForkPrApproval = exports.Controller = void 0;
+exports.types = exports.Provider = exports.GithubRunnerPool = exports.GithubRunnerController = exports.GiteaRunnerPool = exports.GateAgent = exports.ForkPrApproval = void 0;
 const pulumi = __importStar(require("@pulumi/pulumi"));
 const utilities = __importStar(require("./utilities"));
-exports.Controller = null;
-utilities.lazyLoad(exports, ["Controller"], () => require("./controller"));
 exports.ForkPrApproval = null;
 utilities.lazyLoad(exports, ["ForkPrApproval"], () => require("./forkPrApproval"));
 exports.GateAgent = null;
 utilities.lazyLoad(exports, ["GateAgent"], () => require("./gateAgent"));
-exports.Pool = null;
-utilities.lazyLoad(exports, ["Pool"], () => require("./pool"));
+exports.GiteaRunnerPool = null;
+utilities.lazyLoad(exports, ["GiteaRunnerPool"], () => require("./giteaRunnerPool"));
+exports.GithubRunnerController = null;
+utilities.lazyLoad(exports, ["GithubRunnerController"], () => require("./githubRunnerController"));
+exports.GithubRunnerPool = null;
+utilities.lazyLoad(exports, ["GithubRunnerPool"], () => require("./githubRunnerPool"));
 exports.Provider = null;
 utilities.lazyLoad(exports, ["Provider"], () => require("./provider"));
 // Export sub-modules:
@@ -45,24 +47,26 @@ const _module = {
     version: utilities.getVersion(),
     construct: (name, type, urn) => {
         switch (type) {
-            case "github-runners:index:Controller":
-                return new exports.Controller(name, undefined, { urn });
-            case "github-runners:index:ForkPrApproval":
+            case "pipeline-runners:index:ForkPrApproval":
                 return new exports.ForkPrApproval(name, undefined, { urn });
-            case "github-runners:index:GateAgent":
+            case "pipeline-runners:index:GateAgent":
                 return new exports.GateAgent(name, undefined, { urn });
-            case "github-runners:index:Pool":
-                return new exports.Pool(name, undefined, { urn });
+            case "pipeline-runners:index:GiteaRunnerPool":
+                return new exports.GiteaRunnerPool(name, undefined, { urn });
+            case "pipeline-runners:index:GithubRunnerController":
+                return new exports.GithubRunnerController(name, undefined, { urn });
+            case "pipeline-runners:index:GithubRunnerPool":
+                return new exports.GithubRunnerPool(name, undefined, { urn });
             default:
                 throw new Error(`unknown resource type ${type}`);
         }
     },
 };
-pulumi.runtime.registerResourceModule("github-runners", "index", _module);
-pulumi.runtime.registerResourcePackage("github-runners", {
+pulumi.runtime.registerResourceModule("pipeline-runners", "index", _module);
+pulumi.runtime.registerResourcePackage("pipeline-runners", {
     version: utilities.getVersion(),
     constructProvider: (name, type, urn) => {
-        if (type !== "pulumi:providers:github-runners") {
+        if (type !== "pulumi:providers:pipeline-runners") {
             throw new Error(`unknown provider type ${type}`);
         }
         return new exports.Provider(name, undefined, { urn });

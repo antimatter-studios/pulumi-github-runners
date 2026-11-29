@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 import (
 	"context"
@@ -21,9 +21,10 @@ import (
 
 // componentArgs are the Go inputs of each component, by token.
 var componentArgs = map[string]reflect.Type{
-	"github-runners:index:Controller": reflect.TypeFor[ControllerArgs](),
-	"github-runners:index:Pool":       reflect.TypeFor[PoolArgs](),
-	"github-runners:index:GateAgent":  reflect.TypeFor[GateAgentArgs](),
+	"pipeline-runners:index:GithubRunnerController": reflect.TypeFor[ControllerArgs](),
+	"pipeline-runners:index:GithubRunnerPool":       reflect.TypeFor[PoolArgs](),
+	"pipeline-runners:index:GiteaRunnerPool":        reflect.TypeFor[GiteaRunnerPoolArgs](),
+	"pipeline-runners:index:GateAgent":              reflect.TypeFor[GateAgentArgs](),
 }
 
 // withPlainInputs serves the schema with plain marked where the Go field is plain.

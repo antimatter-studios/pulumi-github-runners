@@ -33,7 +33,7 @@ const utilities = __importStar(require("./utilities"));
  */
 class GateAgent extends pulumi.ComponentResource {
     /** @internal */
-    static __pulumiType = 'github-runners:index:GateAgent';
+    static __pulumiType = 'pipeline-runners:index:GateAgent';
     /**
      * Returns true if the given object is an instance of GateAgent.  This is designed to work even
      * when multiple copies of the Pulumi SDK have been loaded into the same process.

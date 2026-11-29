@@ -1,4 +1,4 @@
-module github.com/antimatter-studios/pulumi-github-runners/provider
+module github.com/antimatter-studios/pulumi-pipeline-runners/provider
 
 go 1.26.10
 

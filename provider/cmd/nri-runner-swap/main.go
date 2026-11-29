@@ -16,7 +16,7 @@ import (
 	"github.com/containerd/nri/pkg/api"
 	"github.com/containerd/nri/pkg/stub"
 
-	"github.com/antimatter-studios/pulumi-github-runners/provider/nriswap"
+	"github.com/antimatter-studios/pulumi-pipeline-runners/provider/nriswap"
 )
 
 // retry is how long to wait before connecting again after containerd closed the connection or

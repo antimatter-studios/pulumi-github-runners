@@ -22,5 +22,5 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     uses: antimatter-studios/pulumi-homelab/.github/workflows/release.yml@main
     with:
-      binary: pulumi-resource-github-runners
+      binary: pulumi-resource-pipeline-runners
       sha: ${{ github.event.workflow_run.head_sha || github.sha }}

@@ -14,7 +14,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-cluster="${KIND_CLUSTER:-github-runners-it}"
+cluster="${KIND_CLUSTER:-pipeline-runners-it}"
 work="$(mktemp -d)"
 
 export KUBECONFIG="$work/kubeconfig"
@@ -73,8 +73,8 @@ images="$(jq -n --arg mirror "$(sed -n 's/^const DefaultCratesMirrorImage = "\(.
 [ "$(jq -r .mirror <<<"$images")" != "" ] || fail "no DefaultCratesMirrorImage in provider/crates.go"
 
 step "plugin"
-(cd "$root/provider" && go build -o bin/pulumi-resource-github-runners ./cmd/pulumi-resource-github-runners)
-pulumi plugin install resource github-runners 0.0.0-dev -f "$root/provider/bin/pulumi-resource-github-runners"
+(cd "$root/provider" && go build -o bin/pulumi-resource-pipeline-runners ./cmd/pulumi-resource-pipeline-runners)
+pulumi plugin install resource pipeline-runners 0.0.0-dev -f "$root/provider/bin/pulumi-resource-pipeline-runners"
 
 cd "$here"
 # The stack's config file is generated per run, with its own passphrase salt.

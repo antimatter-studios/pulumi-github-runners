@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 import (
 	"strings"
@@ -6,7 +6,7 @@ import (
 
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
-	"github.com/antimatter-studios/pulumi-github-runners/provider/nriswap"
+	"github.com/antimatter-studios/pulumi-pipeline-runners/provider/nriswap"
 )
 
 const testSwapImage = "ghcr.io/antimatter-studios/nri-runner-swap:abc1234@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 import (
 	"github.com/pulumi/pulumi-go-provider/infer"

@@ -9,32 +9,32 @@ import * as utilities from "./utilities";
 /**
  * One organisation's self-hosted runners on one machine: credentials, runner group, scale set, Docker sidecar and job-started hook.
  */
-export class Pool extends pulumi.ComponentResource {
+export class GithubRunnerPool extends pulumi.ComponentResource {
     /** @internal */
-    public static readonly __pulumiType = 'github-runners:index:Pool';
+    public static readonly __pulumiType = 'pipeline-runners:index:GithubRunnerPool';
 
     /**
-     * Returns true if the given object is an instance of Pool.  This is designed to work even
+     * Returns true if the given object is an instance of GithubRunnerPool.  This is designed to work even
      * when multiple copies of the Pulumi SDK have been loaded into the same process.
      */
-    public static override isInstance(obj: any): obj is Pool {
+    public static override isInstance(obj: any): obj is GithubRunnerPool {
         if (obj === undefined || obj === null) {
             return false;
         }
-        return obj['__pulumiType'] === Pool.__pulumiType;
+        return obj['__pulumiType'] === GithubRunnerPool.__pulumiType;
     }
 
     declare public /*out*/ readonly namespace: pulumi.Output<string>;
     declare public readonly scaleSetName: pulumi.Output<string>;
 
     /**
-     * Create a Pool resource with the given unique name, arguments, and options.
+     * Create a GithubRunnerPool resource with the given unique name, arguments, and options.
      *
      * @param name The _unique_ name of the resource.
      * @param args The arguments to use to populate this resource's properties.
      * @param opts A bag of options that control this resource's behavior.
      */
-    constructor(name: string, args: PoolArgs, opts?: pulumi.ComponentResourceOptions) {
+    constructor(name: string, args: GithubRunnerPoolArgs, opts?: pulumi.ComponentResourceOptions) {
         let resourceInputs: pulumi.Inputs = {};
         opts = opts || {};
         if (!opts.id) {
@@ -94,14 +94,14 @@ export class Pool extends pulumi.ComponentResource {
             resourceInputs["scaleSetName"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);
-        super(Pool.__pulumiType, name, resourceInputs, opts, true /*remote*/);
+        super(GithubRunnerPool.__pulumiType, name, resourceInputs, opts, true /*remote*/);
     }
 }
 
 /**
- * The set of arguments for constructing a Pool resource.
+ * The set of arguments for constructing a GithubRunnerPool resource.
  */
-export interface PoolArgs {
+export interface GithubRunnerPoolArgs {
     /**
      * Send the jobs' caches (actions/cache, actions/setup-* caching, anything on @actions/cache) to the Controller's actionsCache, which keeps each repository's caches to itself as GitHub does. The pod patches the runner so ACTIONS_RESULTS_URL can be set, and each job's hook sets the server's URL when it answers; otherwise caches and artifacts go to GitHub. Off unless set. With a networkPolicy, runners may reach the server's pods whether or not this is set.
      */

@@ -19,11 +19,12 @@
         "skipLibCheck": true
     },
     "files": [
-        "controller.ts",
         "forkPrApproval.ts",
         "gateAgent.ts",
+        "giteaRunnerPool.ts",
+        "githubRunnerController.ts",
+        "githubRunnerPool.ts",
         "index.ts",
-        "pool.ts",
         "provider.ts",
         "types/index.ts",
         "types/input.ts",

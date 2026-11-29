@@ -50,10 +50,10 @@ class ForkPrApproval extends pulumi.CustomResource {
      * @param opts Optional settings to control the behavior of the CustomResource.
      */
     static exists(id, opts) {
-        return pulumi.runtime.existsResource("github-runners:index:ForkPrApproval", id, {}, { ...opts }, undefined);
+        return pulumi.runtime.existsResource("pipeline-runners:index:ForkPrApproval", id, {}, { ...opts }, undefined);
     }
     /** @internal */
-    static __pulumiType = 'github-runners:index:ForkPrApproval';
+    static __pulumiType = 'pipeline-runners:index:ForkPrApproval';
     /**
      * Returns true if the given object is an instance of ForkPrApproval.  This is designed to work even
      * when multiple copies of the Pulumi SDK have been loaded into the same process.

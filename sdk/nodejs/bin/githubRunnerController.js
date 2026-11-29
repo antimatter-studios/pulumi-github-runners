@@ -25,27 +25,27 @@ var __importStar = (this && this.__importStar) || function (mod) {
     return result;
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.Controller = void 0;
+exports.GithubRunnerController = void 0;
 const pulumi = __importStar(require("@pulumi/pulumi"));
 const utilities = __importStar(require("./utilities"));
 /**
  * Actions Runner Controller for one cluster, and the device plugins its runner pods use.
  */
-class Controller extends pulumi.ComponentResource {
+class GithubRunnerController extends pulumi.ComponentResource {
     /** @internal */
-    static __pulumiType = 'github-runners:index:Controller';
+    static __pulumiType = 'pipeline-runners:index:GithubRunnerController';
     /**
-     * Returns true if the given object is an instance of Controller.  This is designed to work even
+     * Returns true if the given object is an instance of GithubRunnerController.  This is designed to work even
      * when multiple copies of the Pulumi SDK have been loaded into the same process.
      */
     static isInstance(obj) {
         if (obj === undefined || obj === null) {
             return false;
         }
-        return obj['__pulumiType'] === Controller.__pulumiType;
+        return obj['__pulumiType'] === GithubRunnerController.__pulumiType;
     }
     /**
-     * Create a Controller resource with the given unique name, arguments, and options.
+     * Create a GithubRunnerController resource with the given unique name, arguments, and options.
      *
      * @param name The _unique_ name of the resource.
      * @param args The arguments to use to populate this resource's properties.
@@ -75,8 +75,8 @@ class Controller extends pulumi.ComponentResource {
             resourceInputs["namespace"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);
-        super(Controller.__pulumiType, name, resourceInputs, opts, true /*remote*/);
+        super(GithubRunnerController.__pulumiType, name, resourceInputs, opts, true /*remote*/);
     }
 }
-exports.Controller = Controller;
-//# sourceMappingURL=controller.js.map
+exports.GithubRunnerController = GithubRunnerController;
+//# sourceMappingURL=githubRunnerController.js.map
