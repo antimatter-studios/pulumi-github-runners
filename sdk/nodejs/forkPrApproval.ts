@@ -27,11 +27,11 @@ export class ForkPrApproval extends pulumi.CustomResource {
      * @param opts Optional settings to control the behavior of the CustomResource.
      */
     public static exists(id: pulumi.Input<string>, opts?: pulumi.CustomResourceOptions): pulumi.Output<boolean> {
-        return pulumi.runtime.existsResource("github-runners:index:ForkPrApproval", id, {}, { ...opts }, undefined);
+        return pulumi.runtime.existsResource("pipeline-runners:index:ForkPrApproval", id, {}, { ...opts }, undefined);
     }
 
     /** @internal */
-    public static readonly __pulumiType = 'github-runners:index:ForkPrApproval';
+    public static readonly __pulumiType = 'pipeline-runners:index:ForkPrApproval';
 
     /**
      * Returns true if the given object is an instance of ForkPrApproval.  This is designed to work even

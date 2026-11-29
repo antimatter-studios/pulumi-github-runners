@@ -30,7 +30,7 @@ const pulumi = __importStar(require("@pulumi/pulumi"));
 const utilities = __importStar(require("./utilities"));
 class Provider extends pulumi.ProviderResource {
     /** @internal */
-    static __pulumiType = 'github-runners';
+    static __pulumiType = 'pipeline-runners';
     /**
      * Returns true if the given object is an instance of Provider.  This is designed to work even
      * when multiple copies of the Pulumi SDK have been loaded into the same process.

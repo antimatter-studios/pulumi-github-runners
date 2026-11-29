@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 import (
 	"errors"
@@ -29,7 +29,7 @@ func NewGateAgent(ctx *pulumi.Context, name string, a GateAgentArgs, opts ...pul
 		return nil, err
 	}
 	agent := &GateAgent{}
-	if err := ctx.RegisterComponentResource("github-runners:index:GateAgent", name, agent, opts...); err != nil {
+	if err := ctx.RegisterComponentResource("pipeline-runners:index:GateAgent", name, agent, opts...); err != nil {
 		return nil, err
 	}
 	child := pulumi.Parent(agent)

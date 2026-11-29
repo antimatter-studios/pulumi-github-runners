@@ -21,7 +21,7 @@ import (
 	rspec "github.com/opencontainers/runtime-spec/specs-go"
 	rgen "github.com/opencontainers/runtime-tools/generate"
 
-	"github.com/antimatter-studios/pulumi-github-runners/provider/nriswap"
+	"github.com/antimatter-studios/pulumi-pipeline-runners/provider/nriswap"
 )
 
 const (

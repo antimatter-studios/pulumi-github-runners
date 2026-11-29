@@ -1,7 +1,7 @@
 {
-  "name": "pulumi-github-runners",
+  "name": "pulumi-pipeline-runners",
   "private": true,
-  "description": "Installs what the generated TypeScript SDK in sdk/nodejs imports, so a stack that links it (link:../pulumi-github-runners/sdk/nodejs) resolves @pulumi/pulumi from this checkout, as pulumi-homelab's SDK does.",
+  "description": "Installs what the generated TypeScript SDK in sdk/nodejs imports, so a stack that links it (link:../pulumi-pipeline-runners/sdk/nodejs) resolves @pulumi/pulumi from this checkout, as pulumi-homelab's SDK does.",
   "dependencies": {
     "@pulumi/pulumi": "^3.140.0"
   },

@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 import (
 	"strings"
@@ -151,7 +151,7 @@ func checkSecretString(t *testing.T, parent resource.PropertyValue, name resourc
 func checkCredentialPlacement(t *testing.T, m *mocks, secret, gh registered, credential string) {
 	t.Helper()
 	for _, r := range m.all {
-		if r.typ == "github-runners:index:ForkPrApproval" {
+		if r.typ == "pipeline-runners:index:ForkPrApproval" {
 			t.Fatal("Pool must not create ForkPrApproval")
 		}
 		if r.typ != secret.typ && r.typ != gh.typ && strings.Contains(allStrings(resource.NewObjectProperty(r.inputs)), credential) {

@@ -11,7 +11,7 @@ import * as utilities from "./utilities";
  */
 export class GateAgent extends pulumi.ComponentResource {
     /** @internal */
-    public static readonly __pulumiType = 'github-runners:index:GateAgent';
+    public static readonly __pulumiType = 'pipeline-runners:index:GateAgent';
 
     /**
      * Returns true if the given object is an instance of GateAgent.  This is designed to work even

@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 import (
 	"context"
@@ -27,9 +27,9 @@ func TestSchemaNamesThePackageAndItsResources(t *testing.T) {
 	// Compared without whitespace: the server returns the schema compact, the CLI pretty-prints it.
 	compact := strings.Join(strings.Fields(resp.Schema), "")
 	for _, want := range []string{
-		`"name":"github-runners"`,
-		`"packageName":"@antimatter-studios/github-runners"`,
-		`"github-runners:index:ForkPrApproval"`,
+		`"name":"pipeline-runners"`,
+		`"packageName":"@antimatter-studios/pipeline-runners"`,
+		`"pipeline-runners:index:ForkPrApproval"`,
 	} {
 		if !strings.Contains(compact, want) {
 			t.Errorf("schema lacks %s", want)
@@ -40,7 +40,7 @@ func TestSchemaNamesThePackageAndItsResources(t *testing.T) {
 	if err := json.Unmarshal([]byte(resp.Schema), &spec); err != nil {
 		t.Fatal(err)
 	}
-	agent := spec.Resources["github-runners:index:GateAgent"]
+	agent := spec.Resources["pipeline-runners:index:GateAgent"]
 	for _, name := range []string{"cluster", "token", "image", "runnerNamespaces", "imagePull"} {
 		if !slices.Contains(agent.RequiredInputs, name) {
 			t.Errorf("GateAgent schema must require %s", name)
@@ -53,21 +53,40 @@ func TestSchemaNamesThePackageAndItsResources(t *testing.T) {
 	if agent.Properties["claimUrl"].Type != "string" {
 		t.Error("GateAgent schema must expose a string claimUrl")
 	}
+	gitea := spec.Resources["pipeline-runners:index:GiteaRunnerPool"]
+	required := slices.Clone(gitea.RequiredInputs)
+	slices.Sort(required)
+	if want := []string{"instanceUrl", "poolId", "registrationToken", "scope"}; !slices.Equal(required, want) {
+		t.Errorf("GiteaRunnerPool requires %v, want %v", required, want)
+	}
+	if !gitea.InputProperties["registrationToken"].Secret {
+		t.Error("GiteaRunnerPool schema must mark the registration token as secret")
+	}
+	for name, kind := range map[string]string{"scope": "string", "owner": "string", "repo": "string", "capacity": "integer", "containerOptions": "string", "topologySpread": "boolean", "automountServiceAccountToken": "boolean", "serviceAccountName": "string"} {
+		if gitea.InputProperties[name].Type != kind {
+			t.Errorf("GiteaRunnerPool input %s has type %q, want %s", name, gitea.InputProperties[name].Type, kind)
+		}
+	}
+	for _, name := range []string{"namespace", "statefulSetName", "registrationTokenEndpoint"} {
+		if gitea.Properties[name].Type != "string" {
+			t.Errorf("GiteaRunnerPool schema must expose a string %s", name)
+		}
+	}
 	// Newer options are optional: a stack that does not set them keeps working.
-	pool := spec.Resources["github-runners:index:Pool"]
-	for resource, inputs := range map[string][]string{"Controller": {"createNamespace"}, "Pool": {"slots", "gateClaim", "maxRunnersAgent"}, "GateAgent": {"manageSlots", "manageMaxRunners"}} {
-		r := spec.Resources["github-runners:index:"+resource]
+	pool := spec.Resources["pipeline-runners:index:GithubRunnerPool"]
+	for resource, inputs := range map[string][]string{"GithubRunnerController": {"createNamespace"}, "GithubRunnerPool": {"slots", "gateClaim", "maxRunnersAgent"}, "GateAgent": {"manageSlots", "manageMaxRunners"}} {
+		r := spec.Resources["pipeline-runners:index:"+resource]
 		for _, name := range inputs {
 			if _, ok := r.InputProperties[name]; !ok || slices.Contains(r.RequiredInputs, name) {
 				t.Errorf("%s schema must offer %s as an optional input", resource, name)
 			}
 		}
 	}
-	if got := spec.Resources["github-runners:index:Controller"].InputProperties["createNamespace"].Type; got != "boolean" {
+	if got := spec.Resources["pipeline-runners:index:GithubRunnerController"].InputProperties["createNamespace"].Type; got != "boolean" {
 		t.Errorf("Controller createNamespace schema type = %q", got)
 	}
 	// Monitoring is opt-in too.
-	controller := spec.Resources["github-runners:index:Controller"]
+	controller := spec.Resources["pipeline-runners:index:GithubRunnerController"]
 	for name, r := range map[string]schema.ResourceSpec{"monitoring": controller, "listenerScrapeAnnotations": pool} {
 		if _, ok := r.InputProperties[name]; !ok || slices.Contains(r.RequiredInputs, name) {
 			t.Errorf("schema must offer %s as an optional input", name)
@@ -106,10 +125,10 @@ func TestSchemaOffersPriorityAndResourcesForControllerAndListeners(t *testing.T)
 		t.Fatal(err)
 	}
 	for resource, inputs := range map[string][2]string{
-		"Controller": {"priorityClassName", "resources"},
-		"Pool":       {"listenerPriorityClassName", "listenerResources"},
+		"GithubRunnerController": {"priorityClassName", "resources"},
+		"GithubRunnerPool":       {"listenerPriorityClassName", "listenerResources"},
 	} {
-		r := spec.Resources["github-runners:index:"+resource]
+		r := spec.Resources["pipeline-runners:index:"+resource]
 		for _, name := range inputs {
 			if _, ok := r.InputProperties[name]; !ok || slices.Contains(r.RequiredInputs, name) {
 				t.Errorf("%s schema must offer %s as an optional input", resource, name)
@@ -148,11 +167,11 @@ func TestNoComponentInputUsesAReservedName(t *testing.T) {
 	if err := json.Unmarshal([]byte(resp.Schema), &schema); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := schema.Resources["github-runners:index:Pool"].InputProperties["poolId"]; !ok {
+	if _, ok := schema.Resources["pipeline-runners:index:GithubRunnerPool"].InputProperties["poolId"]; !ok {
 		t.Fatal("Pool has no poolId input")
 	}
-	for _, component := range []string{"Controller", "Pool", "GateAgent"} {
-		if r, ok := schema.Resources["github-runners:index:"+component]; !ok || !r.IsComponent {
+	for _, component := range []string{"GithubRunnerController", "GithubRunnerPool", "GateAgent", "GiteaRunnerPool"} {
+		if r, ok := schema.Resources["pipeline-runners:index:"+component]; !ok || !r.IsComponent {
 			t.Fatalf("schema lacks the %s component, so this test would not cover it", component)
 		}
 	}

@@ -1,4 +1,4 @@
-module github.com/antimatter-studios/pulumi-github-runners/sdk/go
+module github.com/antimatter-studios/pulumi-pipeline-runners/sdk/go
 
 go 1.26.6
 

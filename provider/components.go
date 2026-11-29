@@ -1,4 +1,4 @@
-package githubrunners
+package pipelinerunners
 
 import (
 	"encoding/json"
@@ -115,7 +115,7 @@ type Controller struct {
 
 func (c *Controller) Annotate(an infer.Annotator) {
 	an.Describe(c, "Actions Runner Controller for one cluster, and the device plugins its runner pods use.")
-	an.SetToken("index", "Controller")
+	an.SetToken("index", "GithubRunnerController")
 }
 
 func controllerValues(a ControllerArgs) map[string]any {
@@ -194,7 +194,7 @@ func NewController(ctx *pulumi.Context, name string, a ControllerArgs, opts ...p
 		return nil, err
 	}
 	c := &Controller{}
-	if err := ctx.RegisterComponentResource("github-runners:index:Controller", name, c, opts...); err != nil {
+	if err := ctx.RegisterComponentResource("pipeline-runners:index:GithubRunnerController", name, c, opts...); err != nil {
 		return nil, err
 	}
 	child := pulumi.Parent(c)
@@ -315,7 +315,7 @@ type Pool struct {
 
 func (p *Pool) Annotate(an infer.Annotator) {
 	an.Describe(p, "One organisation's self-hosted runners on one machine: credentials, runner group, scale set, Docker sidecar and job-started hook.")
-	an.SetToken("index", "Pool")
+	an.SetToken("index", "GithubRunnerPool")
 }
 
 // NewPool builds the Pool component.
@@ -324,7 +324,7 @@ func NewPool(ctx *pulumi.Context, name string, a PoolArgs, opts ...pulumi.Resour
 		return nil, err
 	}
 	pool := &Pool{}
-	if err := ctx.RegisterComponentResource("github-runners:index:Pool", name, pool, opts...); err != nil {
+	if err := ctx.RegisterComponentResource("pipeline-runners:index:GithubRunnerPool", name, pool, opts...); err != nil {
 		return nil, err
 	}
 	child := pulumi.Parent(pool)

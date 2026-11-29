@@ -3,8 +3,8 @@
 # when the committed SDK differs, so run it after any change to the provider's resources.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-bin="$root/provider/bin/pulumi-resource-github-runners"
-(cd "$root/provider" && go build -o "$bin" ./cmd/pulumi-resource-github-runners)
+bin="$root/provider/bin/pulumi-resource-pipeline-runners"
+(cd "$root/provider" && go build -o "$bin" ./cmd/pulumi-resource-pipeline-runners)
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 pulumi package gen-sdk "$bin" --language nodejs --out "$out"
@@ -15,7 +15,7 @@ mv "$out/nodejs" "$root/sdk/nodejs"
 # overrides a base-class member without saying so, which `noImplicitOverride` rejects.
 find "$root/sdk/nodejs" -name '*.ts' -exec sed -i.bak 's/public static isInstance(/public static override isInstance(/' {} +
 find "$root/sdk/nodejs" -name '*.bak' -delete
-# Consumers link this directory (`link:../pulumi-github-runners/sdk/nodejs`) and load it from their
+# Consumers link this directory (`link:../pulumi-pipeline-runners/sdk/nodejs`) and load it from their
 # programs, which Node runs with type stripping: that takes only erasable TypeScript, and the
 # generated SDK is CommonJS-style TypeScript written to be compiled (require, exports,
 # extensionless imports, <any> casts). So it is compiled here, as pulumi-homelab does, and main
@@ -50,7 +50,7 @@ require("fs").writeFileSync("bin/package.json", JSON.stringify(p, null, 4) + "\n
 pulumi package gen-sdk "$bin" --language go --out "$out"
 (
   cd "$out/go"
-  go mod init github.com/antimatter-studios/pulumi-github-runners/sdk/go
+  go mod init github.com/antimatter-studios/pulumi-pipeline-runners/sdk/go
   go mod edit -go=1.26.6 -require=github.com/pulumi/pulumi/sdk/v3@$(cd "$root/provider" && go list -m -f '{{.Version}}' github.com/pulumi/pulumi/sdk/v3)
   go mod tidy
 )
