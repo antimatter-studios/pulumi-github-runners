@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Breaking:** the crates mirror now serves plain HTTP, with no TLS and no certificate. v0.7.1
+  served `https://crates-mirror.<namespace>.svc.<clusterDomain>` with a CA the plugin made, and the
+  job-started hook gave cargo that CA through `http.cainfo`. A tool with compiled-in TLS roots never
+  saw it: cargo-semver-checks 0.50.0 failed with `invalid peer certificate: UnknownIssuer`
+  (rust-fs-bcachefs run 46193715463). nginx now listens on 8080 without TLS, and the Service
+  `crates-mirror` serves port 80. The index's `config.json` names
+  `http://crates-mirror.<namespace>.svc.<clusterDomain>/crates/...` for downloads, and the hook
+  writes `sparse+http://crates-mirror.<namespace>.svc.<clusterDomain>/index/` as cargo's source
+  replacement. The hook writes no CA file and no `http.cainfo`. It still checks that the name
+  resolves without search domains and that the mirror answers over HTTP, and it still sets
+  `registry.default = "crates-io"`. A pool's NetworkPolicy now admits the mirror's pods on 8080, not
+  8443. The mirror's `tls` resources (two PrivateKeys, the SelfSignedCert CA, the CertRequest and the
+  LocallySignedCert) and the `crates-mirror-tls` Secret are deleted. cargo gets HTTP/1.1 only, with
+  two connections to the mirror, so a cold fetch of a large lockfile can be slower.
+
+  Schema changes:
+  - Removed: the Controller's `cratesMirrorCaCertificate` output. A program that reads it no longer
+    compiles.
+  - Deprecated: `Pool.cratesMirror.caCertificate` is now optional and ignored. Remove it, and set
+    `cratesMirror: {}` (or `{namespace}`).
+
 - The default runner image now has QEMU (`qemu-system-x86` and `qemu-utils`). fs-linux-test-harness's
   `ci-setup-linux.sh` apt-installs exactly these before every KVM job, with 240 s per attempt. With
   QEMU's recommends that was about 200 packages, and on the I/O-starved Ryzen dpkg took 207 s when

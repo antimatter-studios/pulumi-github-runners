@@ -237,9 +237,11 @@ export interface PoolActionsCacheArgs {
 }
 export interface PoolCratesMirrorArgs {
     /**
-     * The mirror's CA certificate (PEM): the Controller's cratesMirrorCaCertificate output.
+     * Ignored. The mirror serves plain HTTP and has no certificate.
+     *
+     * @deprecated The crates mirror serves plain HTTP and has no CA: remove caCertificate.
      */
-    caCertificate: pulumi.Input<string>;
+    caCertificate?: pulumi.Input<string | undefined>;
     /**
      * The namespace of the Controller that runs the mirror. Default arc-systems.
      */

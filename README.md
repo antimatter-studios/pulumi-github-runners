@@ -17,13 +17,13 @@ The design, its rules and the order of work are in the tracking issue,
 | `Controller.monitoring` | Optional PodMonitor, alert rules, Grafana dashboard, scrape annotations and metrics NetworkPolicy; see [Monitoring and alerts](#monitoring-and-alerts-13). |
 | `Controller.prePull` | Optional DaemonSet that keeps runner images on every node, so a pod scaled from zero does not wait for its pulls. `{}` pre-pulls the default runner and podman images; list a pool's own `image` in `images` if it sets one. Each image runs `true` once as an unprivileged init container, then the pod idles on `pause` with tiny requests and a 32Mi memory limit. `priorityClassName` is optional. |
 | `Controller.registryMirror` | Optional pull-through cache for public registries, in the controller's namespace: see [Registry mirror](#registry-mirror). |
-| `Controller.cratesMirror` | Optional pull-through cache for crates.io, in the controller's namespace, over HTTPS with the plugin's own CA (output `cratesMirrorCaCertificate`): see [Crates mirror](#crates-mirror). |
+| `Controller.cratesMirror` | Optional pull-through cache for crates.io, in the controller's namespace, over plain HTTP: see [Crates mirror](#crates-mirror). |
 | `Controller.actionsCache` | Optional GitHub Actions cache server, in the controller's namespace: see [Actions cache](#actions-cache). |
 | `Controller.priorityClassName`, `Controller.resources` | The controller manager pod's PriorityClass and its requests and limits. See [Priority and resources](#priority-and-resources-of-arcs-own-pods). |
 | `Pool` (component) | One organisation's runners on one machine, named `<machine>-<os>-<arch>`: credentials, runner group, scale set, the rootless podman sidecar, the job-started hook and an optional NetworkPolicy. |
 | `Pool.gateClaim` | `{agentNamespace: "arc-systems"}` or `{url: "..."}`, exactly one. Every job claims its runner-gate reservation before its first step: fork check, then claim, then `hook.script`. The plugin ships the claim script and sets `RUNNER_GATE_URL` (`http://runner-gate-agent.<agentNamespace>.svc:8080`). A gate that cannot be reached lets the job run; an expired reservation fails it. Off unless set. `agentNamespace` is also the default for `networkPolicy.gateAgentNamespace`; a pool using `url` with a `networkPolicy` must make sure the policy lets its runners reach that address. |
 | `Pool.registryMirror` | `{}`, or `{namespace, upstreams}` (defaults `arc-systems` and docker.io, ghcr.io, quay.io): the podman sidecar pulls those registries' images through that Controller's `registryMirror`, and goes to each registry itself when the mirror cannot answer. With a `networkPolicy`, the runners may reach the mirror's pods. Off unless set. |
-| `Pool.cratesMirror` | `{caCertificate: controller.cratesMirrorCaCertificate}`, and `namespace` (default `arc-systems`): every job's cargo fetches crates.io through that Controller's `cratesMirror`, when it answers. With a `networkPolicy`, the runners may reach the mirror's pods. Off unless set. |
+| `Pool.cratesMirror` | `{}`, or `{namespace}` (default `arc-systems`): every job's cargo fetches crates.io through that Controller's `cratesMirror`, when it answers. With a `networkPolicy`, the runners may reach the mirror's pods on 8080. Off unless set. `caCertificate` (v0.7) is deprecated and ignored. |
 | `Pool.actionsCache` | `{}`, or `{namespace}` (default `arc-systems`): every job's caches go to that Controller's `actionsCache`, when it answers. With a `networkPolicy`, the runners may reach the server's pods. Off unless set. |
 | `ForkPrApproval` | An organisation's "Approval for running fork pull request workflows from contributors" setting. Deleting the resource leaves the setting as it is, so removing it never loosens an organisation. |
 
@@ -93,16 +93,14 @@ each mirrored registry with its cache as the first mirror and the registry itsel
 Every runner pod starts with an empty `CARGO_HOME`, so every Rust job downloads its whole lockfile
 from crates.io again: one sparse-index file per crate and every `.crate`. `Controller.cratesMirror`
 is nginx's `proxy_cache` in front of `index.crates.io` and `static.crates.io`, as the Service
-`crates-mirror.<namespace>.svc.<clusterDomain>:443`.
+`http://crates-mirror.<namespace>.svc.<clusterDomain>` (port 80, the pod's 8080).
 
-- **HTTPS, with the plugin's own CA.** cargo opens at most two connections per host and gets HTTP/2
-  only over TLS, so over plain HTTP/1.1 a mirror has two requests in flight for thousands of files.
-  On the Ryzen a cold `cargo fetch` of nushell's lockfile (1011 packages) took 39-46 s through a
-  plain-HTTP mirror against 8-19 s from crates.io, and warm fetches stalled to 18 s whenever the
-  index TTL had passed. Over HTTP/2 the same fetch took 14 s cold and 3.9-5.0 s warm, against a
-  median 7.1 s from crates.io. The CA and the server certificate are `tls` provider resources (ten
-  years; Pulumi renews the server certificate in its last 30 days); the Controller's
-  `cratesMirrorCaCertificate` output goes to each Pool's `cratesMirror.caCertificate`.
+- **Plain HTTP, no certificate.** v0.7.1 served HTTPS with the plugin's own CA, which the hook
+  handed cargo. A tool with compiled-in TLS roots never sees that CA: cargo-semver-checks 0.50.0
+  failed with `invalid peer certificate: UnknownIssuer`. Over plain HTTP no client checks a
+  certificate. The mirror is reachable only inside the cluster, and crates.io itself is still
+  fetched over HTTPS, with its certificate checked. cargo gets HTTP/1.1 only, with two connections
+  to the mirror, so a cold fetch of a large lockfile can be slower than from crates.io.
 - **Index:** each crate's index file is used for `indexTtl` (default `1m`), then served stale while
   nginx asks crates.io again in the background, so a version published within the TTL can be
   missing for one more job. The mirror serves its own `config.json`, whose `dl` points back at the
@@ -124,8 +122,9 @@ config also sets:
   `owner`) refuses: `crates-io is replaced with remote registry crates-mirror; include --registry
   crates-io`. The default counts as `--registry crates-io`, so publishing still goes to crates.io,
   with `CARGO_REGISTRY_TOKEN` as before.
-- `http.cainfo`, a bundle of the system's CAs and the mirror's, because cainfo replaces cargo's CA
-  store. A job that sets `CARGO_HTTP_CAINFO` itself replaces this, and then cannot reach the mirror.
+
+The hook writes no CA file and no TLS setting (`http.cainfo`, `CARGO_HTTP_CAINFO` and the like), so
+cargo and every other tool keep their own CA store.
 
 A mirror that does not answer leaves cargo on crates.io, and the job runs as without it.
 
@@ -141,7 +140,6 @@ domains, but musl does not search a name with that many dots at all: with v0.7.0
 while the hook's own curl, on glibc, reached the mirror. Each cache's hook step therefore resolves
 the name it hands the job with a trailing dot (`getent ahosts <name>.`), so without search domains,
 before anything else, and leaves the job on crates.io or GitHub's cache when it does not resolve.
-The crates mirror's certificate covers the full name and the shorter ones.
 
 ### Actions cache
 

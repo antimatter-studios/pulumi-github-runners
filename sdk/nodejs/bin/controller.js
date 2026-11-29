@@ -69,10 +69,8 @@ class Controller extends pulumi.ComponentResource {
             resourceInputs["registryMirror"] = args?.registryMirror;
             resourceInputs["resources"] = args?.resources;
             resourceInputs["version"] = args?.version;
-            resourceInputs["cratesMirrorCaCertificate"] = undefined /*out*/;
         }
         else {
-            resourceInputs["cratesMirrorCaCertificate"] = undefined /*out*/;
             resourceInputs["namespace"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);

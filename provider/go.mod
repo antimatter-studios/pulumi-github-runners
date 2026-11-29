@@ -8,7 +8,6 @@ require (
 	github.com/pulumi/pulumi-github/sdk/v6 v6.15.1
 	github.com/pulumi/pulumi-go-provider v1.8.1
 	github.com/pulumi/pulumi-kubernetes/sdk/v4 v4.35.0
-	github.com/pulumi/pulumi-tls/sdk/v5 v5.6.3
 	github.com/pulumi/pulumi/pkg/v3 v3.278.0
 	github.com/pulumi/pulumi/sdk/v3 v3.278.0
 	gopkg.in/yaml.v2 v2.4.0

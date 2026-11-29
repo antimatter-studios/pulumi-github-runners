@@ -9,10 +9,6 @@ export declare class Controller extends pulumi.ComponentResource {
      * when multiple copies of the Pulumi SDK have been loaded into the same process.
      */
     static isInstance(obj: any): obj is Controller;
-    /**
-     * The crates mirror's CA certificate (PEM), for each Pool's cratesMirror.caCertificate. Empty without cratesMirror.
-     */
-    readonly cratesMirrorCaCertificate: pulumi.Output<string>;
     readonly namespace: pulumi.Output<string>;
     /**
      * Create a Controller resource with the given unique name, arguments, and options.
@@ -32,11 +28,11 @@ export interface ControllerArgs {
      */
     actionsCache?: inputs.ActionsCacheArgs;
     /**
-     * The cluster's DNS domain (the kubelet's --cluster-domain). Default cluster.local. The crates mirror's certificate and the actions cache's own URLs use the Services' fully qualified names, <service>.<namespace>.svc.<clusterDomain>, which resolve without search domains; each Pool's clusterDomain must match.
+     * The cluster's DNS domain (the kubelet's --cluster-domain). Default cluster.local. The crates mirror's config.json and the actions cache's own URLs use the Services' fully qualified names, <service>.<namespace>.svc.<clusterDomain>, which resolve without search domains; each Pool's clusterDomain must match.
      */
     clusterDomain?: string;
     /**
-     * A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the HTTPS Service crates-mirror:443 with its own CA (the cratesMirrorCaCertificate output), for pools with cratesMirror set. Off unless set.
+     * A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the plain-HTTP Service crates-mirror:80, for pools with cratesMirror set. Off unless set.
      */
     cratesMirror?: inputs.CratesMirrorArgs;
     /**
