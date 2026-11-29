@@ -73,6 +73,10 @@ export interface ControllerArgs {
      */
     resources?: inputs.ContainerResourcesArgs;
     /**
+     * A containerd NRI plugin on every node, as the DaemonSet nri-runner-swap in the controller's namespace, that gives every container of a pool with swapPerContainer exactly that much swap (cgroup memory.swap.max), in place of LimitedSwap's share of its memory request. Containers of other pods keep the kubelet's swap. Off unless set. Needs containerd with NRI enabled, which it is by default from containerd 2.0 (k3s 1.33+); the plugin connects to its socket and needs no containerd restart. A node where the plugin is not running starts containers with the kubelet's swap.
+     */
+    swapPlugin?: inputs.SwapPluginArgs;
+    /**
      * The ARC chart version. Default 0.15.1.
      */
     version?: string;

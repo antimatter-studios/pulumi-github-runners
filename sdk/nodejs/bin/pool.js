@@ -101,6 +101,7 @@ class Pool extends pulumi.ComponentResource {
             resourceInputs["scaleSetName"] = args?.scaleSetName;
             resourceInputs["slots"] = args?.slots;
             resourceInputs["supplementalGroups"] = args?.supplementalGroups;
+            resourceInputs["swapPerContainer"] = args?.swapPerContainer;
             resourceInputs["token"] = args?.token ? pulumi.secret(args.token) : undefined;
             resourceInputs["topologySpread"] = args?.topologySpread;
             resourceInputs["workVolumeSize"] = args?.workVolumeSize;

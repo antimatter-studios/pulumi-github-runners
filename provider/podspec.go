@@ -547,11 +547,19 @@ func podTemplate(a PoolArgs) map[string]any {
 		spec["securityContext"] = map[string]any{"supplementalGroups": groups}
 	}
 	t := map[string]any{"spec": spec}
+	// ARC copies the template's annotations onto each runner pod, and containerd and its NRI plugins
+	// read them from the pod sandbox.
+	annotations := map[string]any{}
 	// The pod-wide annotation, so the class reaches every container: the runner, and the podman
-	// sidecar, where docker builds and job services do their IO. ARC copies the template's
-	// annotations onto each runner pod, and containerd reads them from the pod sandbox.
+	// sidecar, where docker builds and job services do their IO.
 	if class := orDefault(a.BlockioClass, ""); class != "" {
-		t["metadata"] = map[string]any{"annotations": map[string]any{blockioPodAnnotation: class}}
+		annotations[blockioPodAnnotation] = class
+	}
+	for k, v := range swapAnnotations(a) {
+		annotations[k] = v
+	}
+	if len(annotations) > 0 {
+		t["metadata"] = map[string]any{"annotations": annotations}
 	}
 	return t
 }
@@ -732,6 +740,11 @@ func checkPool(a PoolArgs) error {
 	}
 	if a.BlockioClass != nil && !blockioClassPattern.MatchString(*a.BlockioClass) {
 		return fmt.Errorf("pool %s: blockioClass %q must be a class name of letters, digits, '-', '_' and '.', at most 63 characters; leave it out for none", a.ID, *a.BlockioClass)
+	}
+	if a.SwapPerContainer != nil {
+		if _, err := checkSwapPerContainer(*a.SwapPerContainer); err != nil {
+			return fmt.Errorf("pool %s: %w; leave it out for the kubelet's swap", a.ID, err)
+		}
 	}
 	if a.ListenerResources != nil && len(a.ListenerResources.values()) == 0 {
 		return fmt.Errorf("pool %s: listenerResources sets no request or limit; leave it out for none", a.ID)

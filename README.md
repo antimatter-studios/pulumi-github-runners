@@ -19,6 +19,7 @@ The design, its rules and the order of work are in the tracking issue,
 | `Controller.registryMirror` | Optional pull-through cache for public registries, in the controller's namespace: see [Registry mirror](#registry-mirror). |
 | `Controller.cratesMirror` | Optional pull-through cache for crates.io, in the controller's namespace, over plain HTTP: see [Crates mirror](#crates-mirror). |
 | `Controller.actionsCache` | Optional GitHub Actions cache server, in the controller's namespace: see [Actions cache](#actions-cache). |
+| `Controller.swapPlugin` | Optional containerd NRI plugin on every node, `{image}` pinned by digest, that gives the containers of pools with `swapPerContainer` exactly that much swap: see [Swap per container](#swap-per-container). |
 | `Controller.priorityClassName`, `Controller.resources` | The controller manager pod's PriorityClass and its requests and limits. See [Priority and resources](#priority-and-resources-of-arcs-own-pods). |
 | `Pool` (component) | One organisation's runners on one machine, named `<machine>-<os>-<arch>`: credentials, runner group, scale set, the rootless podman sidecar, the job-started hook and an optional NetworkPolicy. |
 | `Pool.gateClaim` | `{agentNamespace: "arc-systems"}` or `{url: "..."}`, exactly one. Every job claims its runner-gate reservation before its first step: fork check, then claim, then `hook.script`. The plugin ships the claim script and sets `RUNNER_GATE_URL` (`http://runner-gate-agent.<agentNamespace>.svc:8080`). A gate that cannot be reached lets the job run; an expired reservation fails it. Off unless set. `agentNamespace` is also the default for `networkPolicy.gateAgentNamespace`; a pool using `url` with a `networkPolicy` must make sure the policy lets its runners reach that address. |
@@ -26,6 +27,7 @@ The design, its rules and the order of work are in the tracking issue,
 | `Pool.cratesMirror` | `{}`, or `{namespace}` (default `arc-systems`): every job's cargo fetches crates.io through that Controller's `cratesMirror`, when it answers. Off unless set. With a `networkPolicy`, the runners may reach the mirror's pods on 8080 whether or not this is set. `caCertificate` (v0.7) is deprecated and ignored. |
 | `Pool.actionsCache` | `{}`, or `{namespace}` (default `arc-systems`): every job's caches go to that Controller's `actionsCache`, when it answers. Off unless set. With a `networkPolicy`, the runners may reach the server's pods whether or not this is set. |
 | `Pool.blockioClass` | A containerd blockio class for every container in the runner pod, set as the pod annotation `blockio.resources.beta.kubernetes.io/pod`: the runner, its podman sidecar and the containers podman starts. containerd turns the class into each container's cgroup `io.max`, e.g. a read-bandwidth cap per disk, from the classes in its `blockio_config_file` (`[plugins.'io.containerd.service.v1.tasks-service']`). Define the class on every node first: containerd refuses to create a container with a class it does not know, and with any class at all when blockio is not configured, unless `ignore_blockio_not_enabled_errors` is set. Off unless set. |
+| `Pool.swapPerContainer` | The swap every container of the runner pod gets, e.g. `1Gi`, in place of LimitedSwap's share of its memory request. Set as the pod annotation `runners.antimatter.studios/swap-per-container` (bytes), which the Controller's `swapPlugin` applies. Off unless set: see [Swap per container](#swap-per-container). |
 | `ForkPrApproval` | An organisation's "Approval for running fork pull request workflows from contributors" setting. Deleting the resource leaves the setting as it is, so removing it never loosens an organisation. |
 
 ## Using it
@@ -173,6 +175,51 @@ job's hook replaces it with the server's through `GITHUB_ENV` when the server an
 is down costs a job nothing: its caches and artifacts go to GitHub as without the cache. ARC
 registers runners with self-update off, so the patch stays; a runner image whose string differs
 leaves the runner unpatched, and caches go to GitHub.
+
+### Swap per container
+
+With `memorySwap.swapBehavior: LimitedSwap`, the kubelet gives each container swap in proportion to
+its memory request: request ÷ node RAM × node swap. A runner pod requests little and uses a lot, so
+it gets little: the runner's and the podman sidecar's 128Mi each, on a node with 30.2Gi of RAM and
+72Gi of swap, is about 305Mi per container. `Pool.swapPerContainer: "1Gi"` gives each of them 1Gi
+instead.
+
+The pool sets the pod annotation `runners.antimatter.studios/swap-per-container` to the size in
+bytes. `Controller.swapPlugin` runs `nri-runner-swap` (provider/cmd/nri-runner-swap) as a DaemonSet
+in the controller's namespace. It registers with each node's containerd over its NRI socket,
+`/var/run/nri/nri.sock`, so it needs no containerd restart or configuration: NRI is on by default
+from containerd 2.0. For every container of an annotated pod it sets the cgroup's
+`memory.swap.max`:
+
+- on CreateContainer, before the container starts;
+- on UpdateContainer, so an in-place resize does not bring back the kubelet's share;
+- when it connects, for containers that already run, e.g. those created before it was deployed or
+  while it restarted.
+
+It sets the unified cgroup v2 resource `memory.swap.max`, the key the kubelet itself sets swap
+through, rather than the OCI `memory.swap` field: runc writes the unified keys after the OCI memory
+fields, so the plugin's value is the one the container gets. The OCI field is memory+swap, needs a
+memory limit to express a swap size, and NRI's spec generator ignores a swap adjustment anyway.
+`memory.swap.max` is the swap alone, with or without a memory limit.
+
+Containers of other pods are never touched, so the cluster's own services keep the kubelet's swap.
+The plugin never fails a container: a malformed annotation is logged and ignored, and a node where
+the plugin is down, hung or not deployed starts containers with the kubelet's swap. Every change is
+logged with the container, pod, namespace and bytes:
+
+```
+info: create: container runner in pod arc-runners-ryzen/ryzen-linux-x64-abcde-runner-xyz: memory.swap.max 319815680 -> 1073741824 bytes (memory limit 4294967296)
+```
+
+The plugin runs as root in the node's user namespace, because the NRI socket is root's with mode
+0600, but with every capability dropped, no privilege escalation, a read-only root, the runtime's
+seccomp profile, no service account token, and only `/var/run/nri` mounted. It tolerates every
+taint; `nodeSelector` narrows it to some nodes, and `priorityClassName` defaults to
+`system-node-critical`.
+
+The image is `ghcr.io/antimatter-studios/nri-runner-swap:<commit>@sha256:<digest>`, which
+[the nri-runner-swap-image workflow](.github/workflows/nri-runner-swap-image.yml) publishes on every
+change to the plugin on main and prints in its run summary.
 
 ### Priority and resources of ARC's own pods
 

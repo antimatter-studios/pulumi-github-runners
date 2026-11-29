@@ -68,6 +68,7 @@ class Controller extends pulumi.ComponentResource {
             resourceInputs["priorityClassName"] = args?.priorityClassName;
             resourceInputs["registryMirror"] = args?.registryMirror;
             resourceInputs["resources"] = args?.resources;
+            resourceInputs["swapPlugin"] = args?.swapPlugin;
             resourceInputs["version"] = args?.version;
         }
         else {
