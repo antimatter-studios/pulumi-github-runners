@@ -197,8 +197,19 @@ try "^healthy$" curl -fsS "${a}health"'
         env: [{name: "CRATES", value: $crates}, {name: "CACHE", value: $cache}]
       }]
     }}')"
-  out="$(kubectl run cache-probe -n arc-runners-it --rm -i --restart=Never --quiet --image="$(jq -r .mirror <<<"$images")" --overrides="$overrides" 2>&1)" ||
-    fail "cache probe: $out"
+  # Not `kubectl run --rm -i`: its attached stream can lose the end of a pod's output when the pod exits
+  # quickly, which failed checks that had passed. The pod runs to completion and its whole log is read.
+  kubectl delete pod cache-probe -n arc-runners-it --ignore-not-found --wait >/dev/null
+  kubectl run cache-probe -n arc-runners-it --restart=Never --quiet --image="$(jq -r .mirror <<<"$images")" --overrides="$overrides" >/dev/null
+  phase=""
+  for _ in $(seq 1 60); do
+    phase="$(kubectl get pod cache-probe -n arc-runners-it -o jsonpath='{.status.phase}')"
+    [[ $phase == Succeeded || $phase == Failed ]] && break
+    sleep 2
+  done
+  out="$(kubectl logs cache-probe -n arc-runners-it 2>&1)"
+  kubectl delete pod cache-probe -n arc-runners-it --wait=false >/dev/null
+  [[ $phase == Succeeded ]] || fail "cache probe ($phase): $out"
   grep -qx 'getent on musl' <<<"$out" || fail "the probe's getent is not on musl: $out"
   grep -qx 'ndots:1' <<<"$out" || fail "the probe does not have the runner pods' ndots:1: $out"
   # getent's 2: the name is not found.
