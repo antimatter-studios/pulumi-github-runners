@@ -488,8 +488,23 @@ func podTemplate(a PoolArgs) map[string]any {
 		}
 		spec["securityContext"] = map[string]any{"supplementalGroups": groups}
 	}
-	return map[string]any{"spec": spec}
+	t := map[string]any{"spec": spec}
+	// The pod-wide annotation, so the class reaches every container: the runner, and the podman
+	// sidecar, where docker builds and job services do their IO. ARC copies the template's
+	// annotations onto each runner pod, and containerd reads them from the pod sandbox.
+	if class := orDefault(a.BlockioClass, ""); class != "" {
+		t["metadata"] = map[string]any{"annotations": map[string]any{blockioPodAnnotation: class}}
+	}
+	return t
 }
+
+// blockioPodAnnotation sets the containerd blockio class of every container in a pod (goresctrl's
+// BlockioPodAnnotation, which containerd's CRI plugin reads).
+const blockioPodAnnotation = "blockio.resources.beta.kubernetes.io/pod"
+
+// blockioClassPattern is a class name as a goresctrl blockio config names it: a YAML key, kept to
+// characters that need no quoting there and are safe in an annotation value.
+var blockioClassPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?$`)
 
 // defaultSlotResource is the extended resource a node's runner slots are published as.
 const defaultSlotResource = "runners.antimatter.studios/slot"
@@ -654,6 +669,9 @@ func checkPool(a PoolArgs) error {
 		if _, err := registryMirrorConf(*a.RegistryMirror, clusterDomainOf(a.ClusterDomain)); err != nil {
 			return fmt.Errorf("pool %s: %w", a.ID, err)
 		}
+	}
+	if a.BlockioClass != nil && !blockioClassPattern.MatchString(*a.BlockioClass) {
+		return fmt.Errorf("pool %s: blockioClass %q must be a class name of letters, digits, '-', '_' and '.', at most 63 characters; leave it out for none", a.ID, *a.BlockioClass)
 	}
 	if a.ListenerResources != nil && len(a.ListenerResources.values()) == 0 {
 		return fmt.Errorf("pool %s: listenerResources sets no request or limit; leave it out for none", a.ID)

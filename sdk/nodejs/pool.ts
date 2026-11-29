@@ -49,6 +49,7 @@ export class Pool extends pulumi.ComponentResource {
             }
             resourceInputs["actionsCache"] = args?.actionsCache;
             resourceInputs["app"] = args?.app;
+            resourceInputs["blockioClass"] = args?.blockioClass;
             resourceInputs["clusterDomain"] = args?.clusterDomain;
             resourceInputs["configUrl"] = args?.configUrl;
             resourceInputs["cpuLimit"] = args?.cpuLimit;
@@ -108,6 +109,10 @@ export interface PoolArgs {
      * Recommended GitHub App credential for ARC and the optional runner group. Set exactly one of app or token. For runner group management, the App needs organisation Self-hosted runners: write.
      */
     app?: pulumi.Input<inputs.GitHubAppArgs | undefined>;
+    /**
+     * The containerd blockio class of every container in the runner pod (the runner, its podman sidecar and the containers podman starts inside it), set as the pod annotation blockio.resources.beta.kubernetes.io/pod. The node's containerd turns the class into the containers' cgroup io limits (io.max), e.g. a read-bandwidth cap per disk, from its blockio_config_file. The class must be defined on every node the pool runs on: containerd refuses to create a container whose class it does not know, and also one with any class when blockio is not configured, unless the node sets ignore_blockio_not_enabled_errors. Default: none, and no annotation.
+     */
+    blockioClass?: string;
     /**
      * The cluster's DNS domain (the kubelet's --cluster-domain), the Controller's clusterDomain. Default cluster.local. The registry mirror, crates mirror and actions cache URLs jobs get name each Service fully, <service>.<namespace>.svc.<clusterDomain>, so they resolve without search domains: runner pods use ndots:1, and musl, unlike glibc, does not fall back to the search domains for a dotted name.
      */

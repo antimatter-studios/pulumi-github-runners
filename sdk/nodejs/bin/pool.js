@@ -66,6 +66,7 @@ class Pool extends pulumi.ComponentResource {
             }
             resourceInputs["actionsCache"] = args?.actionsCache;
             resourceInputs["app"] = args?.app;
+            resourceInputs["blockioClass"] = args?.blockioClass;
             resourceInputs["clusterDomain"] = args?.clusterDomain;
             resourceInputs["configUrl"] = args?.configUrl;
             resourceInputs["cpuLimit"] = args?.cpuLimit;
