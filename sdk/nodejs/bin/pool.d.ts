@@ -101,11 +101,11 @@ export interface PoolArgs {
      */
     listenerScrapeAnnotations?: boolean;
     /**
-     * Jobs at once. Default 2. With maxRunnersAgent enabled, only the value a new scale set starts at: the agent then owns it, and a later change here is not applied.
+     * Jobs at once. Default 2. With maxRunnersAgent enabled, only where a new scale set starts (default 1, or minRunners if higher), not a ceiling: the agent owns the live value, every deploy keeps the value live in the cluster, and a later change here is not applied.
      */
     maxRunners?: number;
     /**
-     * Let the runner-gate agent set the live maxRunners from the cluster's load, with no cap. Off unless enabled.
+     * Let the runner-gate agent set the live maxRunners from the cluster's load, with no cap. Off unless enabled. Each deploy then reads the scale set's live maxRunners through the pool's kubernetes provider and keeps it.
      */
     maxRunnersAgent?: inputs.PoolMaxRunnersAgentArgs;
     /**

@@ -294,15 +294,23 @@ which grows and shrinks it with the machines' load. Nothing caps it: there is no
 - The plugin marks the AutoscalingRunnerSet with the annotation
   `runners.antimatter.studios/max-runners-agent: "true"`. The agent manages only the scale sets that
   carry it.
-- `maxRunners` is only the start value: Pulumi writes it once, when it creates the scale set. A later
-  change to `maxRunners` is not applied, and a pool switched over keeps its current live value.
-- Pulumi then leaves the field alone: `ignoreChanges: ["values.maxRunners"]` on the Helm release keeps
-  the value the release was created with, so Helm renders the same `maxRunners` on every upgrade.
-  Helm patches a custom resource with a merge patch of its old render against its new one, so an
-  unchanged field is left out of the patch and the agent's live value stands across deploys. The
-  integration test writes a value as the agent does, upgrades the release, and checks it is kept.
-- A Helm release that is *replaced* rather than upgraded recreates the scale set at `maxRunners`; the
-  agent takes it from there.
+- `maxRunners` is only where a new scale set starts (default 1, or `minRunners` if higher). It is not
+  a ceiling, and a later change to it is not applied.
+- Every deploy keeps the live value. During preview and update the plugin reads the
+  AutoscalingRunnerSet's live `spec.maxRunners` (`actions.github.com/v1alpha1`, the scale set's name in
+  the pool's namespace) and renders exactly that value, so the Helm upgrade writes back what is already
+  there. Helm cannot skip one field, and `maxRunners` is never left out of the values: ARC reads a
+  missing `maxRunners` as unlimited, and the upgrade would delete the live field. When the scale set
+  does not exist yet, the deploy renders the start value. A pool switched over keeps its current live
+  value.
+- The plugin reads the cluster through the pool's kubernetes provider: the `kubeconfig`, `context` and
+  `cluster` of the provider given to the Pool, or else the stack's `kubernetes:*` config and the
+  default kubeconfig, as pulumi-kubernetes reads them. A failed read stops the deploy with an error
+  rather than guess a value. The agent may change the value between the read and the upgrade; the
+  upgrade then writes back the value read, and the agent corrects it on its next pass.
+- A preview shows a change to the release's `values.maxRunners` whenever the agent has moved the value
+  since the last deploy; the upgrade only writes back the live value.
+- The integration test writes a value as the agent does, upgrades the release, and checks it is kept.
 
 The agent applies `spec.maxRunners` with server-side apply under its own field manager
 (`runner-gate`). Helm last wrote the field, so the agent's first apply has to force ownership. It

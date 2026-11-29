@@ -422,13 +422,15 @@ func NewPool(ctx *pulumi.Context, name string, a PoolArgs, opts ...pulumi.Resour
 		deps = append(deps, group)
 	}
 
-	releaseOpts := []pulumi.ResourceOption{child, pulumi.DependsOn(deps)}
+	// With the agent owning the live maxRunners, every deploy renders the value live in the cluster,
+	// so the Helm upgrade writes back what is already there (see livemaxrunners.go).
+	var liveMaxRunners *pulumi.IntOutput
 	if agentOwnsMaxRunners(a) {
-		// The agent owns the live maxRunners. Pulumi keeps the value it created the release with, so
-		// Helm renders the same maxRunners on every upgrade; Helm patches a custom resource with a
-		// merge patch of the old render against the new one, so an unchanged field is left out and
-		// the agent's live value stands.
-		releaseOpts = append(releaseOpts, pulumi.IgnoreChanges([]string{maxRunnersValuePath}))
+		live, err := liveMaxRunnersOutput(ctx, a, namespace, opts)
+		if err != nil {
+			return nil, err
+		}
+		liveMaxRunners = &live
 	}
 	release, err := helmv3.NewRelease(ctx, name+"-scale-set", &helmv3.ReleaseArgs{
 		Name:            pulumi.String(a.ScaleSetName),
@@ -436,8 +438,8 @@ func NewPool(ctx *pulumi.Context, name string, a PoolArgs, opts ...pulumi.Resour
 		Version:         pulumi.String(DefaultARCVersion),
 		Namespace:       pulumi.String(namespace),
 		CreateNamespace: pulumi.Bool(false),
-		Values:          poolValues(a, secretName, runnerGroup),
-	}, releaseOpts...)
+		Values:          poolValues(a, secretName, runnerGroup, liveMaxRunners),
+	}, child, pulumi.DependsOn(deps))
 	if err != nil {
 		return nil, err
 	}
@@ -451,8 +453,9 @@ func NewPool(ctx *pulumi.Context, name string, a PoolArgs, opts ...pulumi.Resour
 
 // poolValues are the scale set's chart values. The job and hook environments and the gate claim may
 // be Outputs (the claim URL is GateAgent.claimUrl), so the values are written once they are known,
-// and a secret or a dependency among them carries through to the release.
-func poolValues(a PoolArgs, secretName, runnerGroup string) pulumi.MapOutput {
+// and a secret or a dependency among them carries through to the release. liveMaxRunners, when set,
+// replaces maxRunners: the agent's live value, read at deploy time.
+func poolValues(a PoolArgs, secretName, runnerGroup string, liveMaxRunners *pulumi.IntOutput) pulumi.MapOutput {
 	var hookEnv pulumi.StringMapInput
 	if a.Hook != nil {
 		hookEnv = a.Hook.Env
@@ -461,7 +464,11 @@ func poolValues(a PoolArgs, secretName, runnerGroup string) pulumi.MapOutput {
 	if a.GateClaim != nil {
 		claim = *a.GateClaim
 	}
-	return pulumi.All(stringMapOutput(a.Env), stringMapOutput(hookEnv), stringOr(claim.URL, ""), stringOr(claim.AgentNamespace, "")).ApplyT(func(in []any) map[string]any {
+	var maxRunners pulumi.IntInput = pulumi.Int(0)
+	if liveMaxRunners != nil {
+		maxRunners = *liveMaxRunners
+	}
+	return pulumi.All(stringMapOutput(a.Env), stringMapOutput(hookEnv), stringOr(claim.URL, ""), stringOr(claim.AgentNamespace, ""), maxRunners).ApplyT(func(in []any) map[string]any {
 		plain := a
 		plain.Env = pulumi.ToStringMap(in[0].(map[string]string))
 		if a.Hook != nil {
@@ -472,7 +479,11 @@ func poolValues(a PoolArgs, secretName, runnerGroup string) pulumi.MapOutput {
 		if a.GateClaim != nil {
 			plain.GateClaim = &PoolGateClaim{URL: pulumi.StringPtr(in[2].(string)), AgentNamespace: pulumi.StringPtr(in[3].(string))}
 		}
-		return scaleSetValues(plain, secretName, runnerGroup)
+		v := scaleSetValues(plain, secretName, runnerGroup)
+		if liveMaxRunners != nil {
+			v["maxRunners"] = in[4].(int)
+		}
+		return v
 	}).(pulumi.MapOutput)
 }
 

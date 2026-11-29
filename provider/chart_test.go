@@ -234,8 +234,8 @@ func TestTheChartsRenderMonitoring(t *testing.T) {
 	}
 }
 
-// The agent's marker has to reach the AutoscalingRunnerSet itself, where the agent lists it, and the
-// live field has to start at the declared maxRunners.
+// The agent's marker has to reach the AutoscalingRunnerSet itself, where the agent lists it, and a
+// new scale set has to start at the declared maxRunners.
 func TestTheChartMarksTheScaleSetAsTheAgents(t *testing.T) {
 	needHelm(t)
 	a := basePool()
@@ -244,6 +244,10 @@ func TestTheChartMarksTheScaleSetAsTheAgents(t *testing.T) {
 	set := renderScaleSet(t, a, "ryzen")
 	if get(t, set, "spec", "maxRunners") != float64(6) {
 		t.Fatalf("maxRunners %v, want the start value 6", get(t, set, "spec", "maxRunners"))
+	}
+	// The deploy reads the live maxRunners from this object, by this name in the pool's namespace.
+	if get(t, set, "metadata", "name") != a.ScaleSetName || get(t, set, "metadata", "namespace") != "arc-runners-acme" {
+		t.Fatalf("scale set %v/%v, want arc-runners-acme/%s", get(t, set, "metadata", "namespace"), get(t, set, "metadata", "name"), a.ScaleSetName)
 	}
 	if got := get(t, set, "metadata", "annotations", maxRunnersAgentAnnotation); got != "true" {
 		t.Fatalf("marker annotation %v, want \"true\"", got)
