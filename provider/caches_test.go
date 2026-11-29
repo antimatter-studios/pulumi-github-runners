@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -448,14 +449,52 @@ func TestThePoolsNetworkPolicyLetsRunnersReachTheCaches(t *testing.T) {
 	a := cachedPool()
 	a.NetworkPolicy = &PoolNetworkPolicy{}
 	allow := poolNetworkPolicy(a).Allow
-	if len(allow) != 2 {
+	if len(allow) != 3 {
 		t.Fatalf("allow %+v", allow)
 	}
 	want := map[string]int{cratesMirrorName: 8080, actionsCacheName: actionsCachePort}
 	for _, rule := range allow {
 		app := rule.PodLabels["app"]
+		if app == registryMirrorName {
+			continue
+		}
 		if rule.NamespaceLabels["kubernetes.io/metadata.name"] != "arc-systems" || len(rule.Ports) != 1 || rule.Ports[0] != want[app] {
 			t.Errorf("rule %+v", rule)
+		}
+	}
+}
+
+// A job picks the caches when it starts. Turning one off for the pool must not cut off the jobs
+// already running with it, so the policy lets runners reach every cache's pods and ports whether or
+// not the pool uses them: the same rules with and without, in the Controller's default namespace.
+func TestThePoolsNetworkPolicyAlwaysLetsRunnersReachTheCaches(t *testing.T) {
+	without := withApp(basePool())
+	without.NetworkPolicy = &PoolNetworkPolicy{}
+	with := cachedPool()
+	with.NetworkPolicy = &PoolNetworkPolicy{}
+	with.RegistryMirror = &PoolRegistryMirror{}
+	if got, want := networkPolicySpec(poolNetworkPolicy(without)), networkPolicySpec(poolNetworkPolicy(with)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("without the caches %v\nwith them %v", got, want)
+	}
+	want := map[string][]int{registryMirrorName: nil, cratesMirrorName: {cratesMirrorPort}, actionsCacheName: {actionsCachePort}}
+	allow := poolNetworkPolicy(without).Allow
+	if len(allow) != len(want) {
+		t.Fatalf("allow %+v", allow)
+	}
+	for _, rule := range allow {
+		ports, ok := want[rule.PodLabels["app"]]
+		if !ok || rule.NamespaceLabels["kubernetes.io/metadata.name"] != "arc-systems" || !reflect.DeepEqual(rule.Ports, ports) {
+			t.Errorf("rule %+v", rule)
+		}
+		delete(want, rule.PodLabels["app"])
+	}
+
+	// And through NewPool, as deployed: a pool with no cache still gets the rules.
+	m := runPool(t, without)
+	policy := allStrings(resource.NewObjectProperty(m.find(t, "kubernetes:networking.k8s.io/v1:NetworkPolicy", "-egress").inputs))
+	for _, app := range []string{registryMirrorName, cratesMirrorName, actionsCacheName} {
+		if !strings.Contains(policy, app) {
+			t.Errorf("deployed policy has no rule for %s", app)
 		}
 	}
 }

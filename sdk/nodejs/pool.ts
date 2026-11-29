@@ -102,7 +102,7 @@ export class Pool extends pulumi.ComponentResource {
  */
 export interface PoolArgs {
     /**
-     * Send the jobs' caches (actions/cache, actions/setup-* caching, anything on @actions/cache) to the Controller's actionsCache, which keeps each repository's caches to itself as GitHub does. The pod patches the runner so ACTIONS_RESULTS_URL can be set, and each job's hook sets the server's URL when it answers; otherwise caches and artifacts go to GitHub. With a networkPolicy, runners may reach the server's pods. Off unless set.
+     * Send the jobs' caches (actions/cache, actions/setup-* caching, anything on @actions/cache) to the Controller's actionsCache, which keeps each repository's caches to itself as GitHub does. The pod patches the runner so ACTIONS_RESULTS_URL can be set, and each job's hook sets the server's URL when it answers; otherwise caches and artifacts go to GitHub. Off unless set. With a networkPolicy, runners may reach the server's pods whether or not this is set.
      */
     actionsCache?: inputs.PoolActionsCacheArgs;
     /**
@@ -127,7 +127,7 @@ export interface PoolArgs {
     cpuLimit?: string;
     cpuRequest?: string;
     /**
-     * Fetch crates.io through the Controller's cratesMirror: each job's hook checks the mirror answers, then writes cargo's source replacement into the runner's work directory (/home/runner/_work/.cargo/config.toml), with registry.default = crates-io so cargo publish still goes to crates.io. A mirror that does not answer leaves cargo on crates.io. With a networkPolicy, runners may reach the mirror's pods. Off unless set.
+     * Fetch crates.io through the Controller's cratesMirror: each job's hook checks the mirror answers, then writes cargo's source replacement into the runner's work directory (/home/runner/_work/.cargo/config.toml), with registry.default = crates-io so cargo publish still goes to crates.io. A mirror that does not answer leaves cargo on crates.io. Off unless set. With a networkPolicy, runners may reach the mirror's pods whether or not this is set, so turning it off does not cut off running jobs.
      */
     cratesMirror?: inputs.PoolCratesMirrorArgs;
     /**
@@ -212,7 +212,7 @@ export interface PoolArgs {
      */
     priorityClassName?: string;
     /**
-     * Pull images from the mirrored registries through the Controller's registryMirror, falling back to each registry itself when the mirror cannot answer. With a networkPolicy, runners may reach the mirror's pods. Off unless set.
+     * Pull images from the mirrored registries through the Controller's registryMirror, falling back to each registry itself when the mirror cannot answer. Off unless set. With a networkPolicy, runners may reach the mirror's pods whether or not this is set.
      */
     registryMirror?: inputs.PoolRegistryMirrorArgs;
     /**
