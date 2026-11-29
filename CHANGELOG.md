@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- New `Pool.blockioClass`: a containerd blockio class for every container in the runner pod, set as
+  the pod annotation `blockio.resources.beta.kubernetes.io/pod`. The node's containerd turns the
+  class into each container's cgroup `io.max` from the classes in its `blockio_config_file`, so a pool
+  can hold its runners to, for example, a read-bandwidth ceiling per disk. One annotation covers the
+  runner and the podman sidecar, where docker builds and job services do their IO, and the
+  containers podman starts inside the sidecar sit below its cgroup. Tested on k3s v1.36.3's
+  containerd v2.3.2: a class with `ThrottleReadBps: 500Mi` on two NVMe disks gave the container
+  `io.max` `rbps=524288000` on both and held four readers to 513 MB/s per disk. The class must be
+  defined on every node the pool runs on, because containerd refuses to create a container whose
+  class it does not know (`no OCI BlockIO parameters for class`), and refuses any class when blockio
+  is not configured, unless `ignore_blockio_not_enabled_errors` is set. Off unless set: a pool without
+  it renders the same template as before.
+
 - **Breaking:** the crates mirror now serves plain HTTP, with no TLS and no certificate. v0.7.1
   served `https://crates-mirror.<namespace>.svc.<clusterDomain>` with a CA the plugin made, and the
   job-started hook gave cargo that CA through `http.cainfo`. A tool with compiled-in TLS roots never

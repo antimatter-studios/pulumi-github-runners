@@ -539,6 +539,8 @@ func TestCheckPool(t *testing.T) {
 		"agent start below minRunners": func(a *PoolArgs) {
 			a.MinRunners, a.MaxRunners, a.MaxRunnersAgent = ip(3), ip(2), &PoolMaxRunnersAgent{Enabled: bp(true)}
 		},
+		"empty blockio class":        func(a *PoolArgs) { a.BlockioClass = sp("") },
+		"blockio class with a space": func(a *PoolArgs) { a.BlockioClass = sp("runner cap") },
 		"slot without a domain": func(a *PoolArgs) {
 			a.Slots = &PoolSlots{Enabled: bp(true), ResourceName: sp("slot")}
 		},
@@ -798,6 +800,31 @@ func TestPoolEnvIsEveryJobsDefault(t *testing.T) {
 	}
 	if e["DOCKER_HOST"] != "unix:///run/docker/docker.sock" {
 		t.Fatalf("a pool overrode DOCKER_HOST: %v", e["DOCKER_HOST"])
+	}
+}
+
+// blockioClass is one pod annotation, so containerd gives the class to every container in the pod:
+// the runner and the podman sidecar alike. Without it the template has no metadata at all.
+func TestBlockioClassIsOnePodAnnotation(t *testing.T) {
+	if has(t, podTemplate(basePool()), "metadata") {
+		t.Fatal("no annotations unless a blockio class is asked for")
+	}
+	a := basePool()
+	a.BlockioClass = sp("runner")
+	if got := get(t, podTemplate(a), "metadata", "annotations", "blockio.resources.beta.kubernetes.io/pod"); got != "runner" {
+		t.Fatalf("pod annotation = %v, want runner", got)
+	}
+	for _, name := range []string{"runner", "docker"} {
+		if has(t, container(t, podTemplate(a), name), "resources", "limits", "blkio") {
+			t.Fatalf("%s: the class is the pod's, not a container resource", name)
+		}
+	}
+	a.App = AppInput(GitHubAppArgs{AppID: pulumi.String("1"), InstallationID: pulumi.String("2"), PrivateKey: stringInput("k")})
+	for _, class := range []string{"runner", "Runner_Read-Cap.1", "x"} {
+		a.BlockioClass = sp(class)
+		if err := checkPool(a); err != nil {
+			t.Errorf("blockio class %q refused: %v", class, err)
+		}
 	}
 }
 
