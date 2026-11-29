@@ -2,15 +2,7 @@ package githubrunners
 
 import (
 	"bytes"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
-	"math/big"
-	"net"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,7 +11,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 	"unicode/utf16"
 
 	"github.com/BurntSushi/toml"
@@ -27,11 +18,9 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 )
 
-const testCA = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ0E=\n-----END CERTIFICATE-----\n"
-
 func cachedPool() PoolArgs {
 	a := withApp(basePool())
-	a.CratesMirror = &PoolCratesMirror{CACertificate: pulumi.String(testCA)}
+	a.CratesMirror = &PoolCratesMirror{}
 	a.ActionsCache = &PoolActionsCache{}
 	return a
 }
@@ -125,20 +114,16 @@ func TestTheJobStartedHookRunsTheCachesAfterTheChecks(t *testing.T) {
 	if files[jobStartedHook] != want {
 		t.Fatalf("job-started.sh\n%s\nwant\n%s", files[jobStartedHook], want)
 	}
-	if !strings.Contains(files[cratesMirrorHookFile], "url=https://crates-mirror.arc-systems.svc.cluster.local\n") ||
+	if !strings.Contains(files[cratesMirrorHookFile], "url=http://crates-mirror.arc-systems.svc.cluster.local\n") ||
 		!strings.Contains(files[actionsCacheHookFile], "url=http://actions-cache.arc-systems.svc.cluster.local/\n") {
 		t.Fatalf("hooks %v", files)
-	}
-	// The CA is an Output, which NewPool adds.
-	if _, ok := files[cratesMirrorCAFile]; ok {
-		t.Fatal("the CA is written as a plain file")
 	}
 
 	// Without the caches, their names are the pool's to use.
 	if _, err := poolHookFiles(PoolHook{Files: map[string]string{cratesMirrorHookFile: "", actionsCacheHookFile: ""}}, hookSteps{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{cratesMirrorHookFile, cratesMirrorCAFile, actionsCacheHookFile} {
+	for _, name := range []string{cratesMirrorHookFile, actionsCacheHookFile} {
 		if _, err := poolHookFiles(PoolHook{Files: map[string]string{name: ""}}, poolHookSteps(cachedPool())); err == nil {
 			t.Errorf("hook file %s is accepted while the plugin writes it", name)
 		}
@@ -224,26 +209,12 @@ func TestTheActionsCacheHookSetsTheURLOnlyWhenTheServerAnswers(t *testing.T) {
 	}
 }
 
-// selfSignedServer is an HTTPS server answering the mirror's config.json, its CA in PEM, and the
-// count of requests it got.
-func selfSignedServer(t *testing.T) (*httptest.Server, string, *atomic.Int32) {
+// mirrorServer is a plain-HTTP server answering the mirror's config.json, and the count of requests
+// it got.
+func mirrorServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "127.0.0.1"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var asked atomic.Int32
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked.Add(1)
 		if r.URL.Path != "/index/config.json" {
 			http.NotFound(w, r)
@@ -251,9 +222,7 @@ func selfSignedServer(t *testing.T) (*httptest.Server, string, *atomic.Int32) {
 		}
 		_, _ = w.Write([]byte(`{"dl":"x"}`))
 	}))
-	server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
-	server.StartTLS()
-	return server, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), &asked
+	return server, &asked
 }
 
 // The cargo config as cargo reads it.
@@ -265,34 +234,23 @@ type cargoConfig struct {
 	Registry struct {
 		Default string `toml:"default"`
 	} `toml:"registry"`
-	HTTP struct {
-		CAInfo string `toml:"cainfo"`
-	} `toml:"http"`
 }
 
 func TestTheCratesMirrorHookWritesCargosConfigOnlyWhenTheMirrorAnswers(t *testing.T) {
-	server, ca, asked := selfSignedServer(t)
+	server, asked := mirrorServer(t)
 	defer server.Close()
-	dir := t.TempDir()
-	work, hooks := filepath.Join(dir, "_work"), filepath.Join(dir, "hooks")
-	if err := os.MkdirAll(hooks, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	system := filepath.Join(dir, "system.pem")
-	_ = os.WriteFile(system, []byte("# the system's CAs\n"), 0o644)
-	_ = os.WriteFile(filepath.Join(hooks, cratesMirrorCAFile), []byte(ca), 0o644)
+	work := filepath.Join(t.TempDir(), "_work")
 	host := cratesMirrorHost("arc-systems", "cluster.local")
 	if host != "crates-mirror.arc-systems.svc.cluster.local" {
 		t.Fatalf("host %s", host)
 	}
+	hook := cratesMirrorHook("arc-systems", "cluster.local")
 	replace := map[string]string{
-		"url=https://" + host:                "url=" + server.URL,
-		cratesMirrorWorkDir:                  work,
-		hooksDir:                             hooks,
-		"/etc/ssl/certs/ca-certificates.crt": system,
+		"url=http://" + host: "url=" + server.URL,
+		cratesMirrorWorkDir:  work,
 	}
 
-	out, calls := runHook(t, cratesMirrorHook(host), host+".", replace)
+	out, calls := runHook(t, hook, host+".", replace)
 	// The name cargo gets, resolved without search domains, as a static musl binary resolves it.
 	if calls != "ahosts "+host+".\n" {
 		t.Fatalf("getent calls %q", calls)
@@ -308,13 +266,8 @@ func TestTheCratesMirrorHookWritesCargosConfigOnlyWhenTheMirrorAnswers(t *testin
 	if conf.Registry.Default != "crates-io" {
 		t.Fatalf("registry.default %q", conf.Registry.Default)
 	}
-	// Relative to the directory holding .cargo, so the same file serves container jobs at /__w.
-	if conf.HTTP.CAInfo != ".cargo/crates-mirror-ca-bundle.pem" {
-		t.Fatalf("cainfo %q", conf.HTTP.CAInfo)
-	}
-	bundle, _ := os.ReadFile(filepath.Join(work, conf.HTTP.CAInfo))
-	if string(bundle) != "# the system's CAs\n"+ca {
-		t.Fatalf("bundle %q: the system's CAs and the mirror's", bundle)
+	if !strings.Contains(out, "cargo fetches crates.io through "+server.URL) {
+		t.Fatalf("output %s", out)
 	}
 
 	// A name that resolves only through the search domains, as crates-mirror.arc-systems.svc did
@@ -322,16 +275,73 @@ func TestTheCratesMirrorHookWritesCargosConfigOnlyWhenTheMirrorAnswers(t *testin
 	// failed with "Name does not resolve". cargo stays on crates.io, and curl is not asked.
 	_ = os.RemoveAll(work)
 	asked.Store(0)
-	out, _ = runHook(t, cratesMirrorHook(host), "nothing.", replace)
+	out, _ = runHook(t, hook, "nothing.", replace)
 	if _, err := os.Stat(filepath.Join(work, ".cargo")); err == nil || asked.Load() != 0 ||
 		!strings.Contains(out, host+". does not resolve without search domains; cargo uses crates.io itself") {
 		t.Fatalf("a name musl cannot resolve got the job's cargo: %s", out)
 	}
 
 	server.Close()
-	out, _ = runHook(t, cratesMirrorHook(host), host+".", replace)
+	out, _ = runHook(t, hook, host+".", replace)
 	if _, err := os.Stat(filepath.Join(work, ".cargo")); err == nil || !strings.Contains(out, "cargo uses crates.io itself") {
 		t.Fatalf("a mirror that is down got the job's cargo: %s", out)
+	}
+}
+
+// The mirror is plain HTTP: the hook writes cargo's source replacement and nothing about TLS, so
+// cargo and every other tool in the job keep their own CA store. v0.7.1's CA bundle and http.cainfo
+// did not reach a tool with compiled-in roots: cargo-semver-checks 0.50.0 failed with "invalid
+// peer certificate: UnknownIssuer" (rust-fs-bcachefs run 46193715463).
+func TestTheCratesMirrorHookWritesNoTLSOrCAMaterial(t *testing.T) {
+	hook := cratesMirrorHook("arc-systems", "cluster.local")
+	for _, word := range []string{"https://", "cainfo", "CAINFO", "cacert", "--insecure", "-k ", ".pem", "ca-bundle", "ca-certificates", "SSL_CERT", "GITHUB_ENV", "[http]"} {
+		if strings.Contains(hook, word) {
+			t.Errorf("the hook has %q:\n%s", word, hook)
+		}
+	}
+	if !strings.Contains(hook, `registry = "sparse+$url/index/"`) || !strings.Contains(hook, "url=http://crates-mirror.arc-systems.svc.cluster.local\n") {
+		t.Fatalf("the hook does not point cargo at the mirror over plain HTTP:\n%s", hook)
+	}
+
+	server, _ := mirrorServer(t)
+	defer server.Close()
+	work := filepath.Join(t.TempDir(), "_work")
+	host := cratesMirrorHost("arc-systems", "cluster.local")
+	githubEnv := filepath.Join(t.TempDir(), "github_env")
+	runHook(t, hook, host+".", map[string]string{"url=http://" + host: "url=" + server.URL, cratesMirrorWorkDir: work}, "GITHUB_ENV="+githubEnv)
+
+	// The one file the hook writes is cargo's config, and it holds only these two tables.
+	var written []string
+	_ = filepath.WalkDir(work, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(work, path)
+			written = append(written, rel)
+		}
+		return nil
+	})
+	if strings.Join(written, " ") != filepath.Join(".cargo", "config.toml") {
+		t.Fatalf("the hook wrote %q", written)
+	}
+	var conf map[string]any
+	if _, err := toml.DecodeFile(filepath.Join(work, ".cargo", "config.toml"), &conf); err != nil {
+		t.Fatal(err)
+	}
+	if len(conf) != 2 || conf["source"] == nil || conf["registry"] == nil {
+		t.Fatalf("cargo config tables %v", conf)
+	}
+	if registry := conf["registry"].(map[string]any); len(registry) != 1 || registry["default"] != "crates-io" {
+		t.Fatalf("[registry] %v", registry)
+	}
+	if _, err := os.Stat(githubEnv); err == nil {
+		t.Fatal("the hook set the job's environment")
+	}
+
+	// Nor does the pool's hooks ConfigMap carry a certificate.
+	data := runPool(t, cachedPool()).find(t, "kubernetes:core/v1:ConfigMap", "-hooks").inputs["data"].ObjectValue()
+	for key, value := range data {
+		if strings.HasSuffix(string(key), ".pem") || strings.Contains(value.StringValue(), "BEGIN CERTIFICATE") {
+			t.Errorf("hooks ConfigMap file %s is TLS material", key)
+		}
 	}
 }
 
@@ -340,22 +350,26 @@ func TestCratesMirrorNginxConf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conf := cratesMirrorNginxConf(s)
+	conf := cratesMirrorNginxConf(s, cratesMirrorURL("arc-systems", "cluster.local"))
 	for _, want := range []string{
-		"listen 8443 ssl;", "http2 on;",
+		"listen 8080;",
 		"max_size=9663676416 inactive=172800s",
 		"proxy_cache_valid 200 404 410 90s;",
 		"server index.crates.io:443 resolve;", "server static.crates.io:443 resolve;",
+		// Upstream, crates.io is still HTTPS, and checked.
 		"proxy_ssl_verify on;",
-		`{"dl":"$scheme://$host/crates/{crate}/{crate}-{version}.crate","api":"https://crates.io"}`,
+		`{"dl":"http://crates-mirror.arc-systems.svc.cluster.local/crates/{crate}/{crate}-{version}.crate","api":"https://crates.io"}`,
 		"resolver @RESOLVER@",
 	} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("nginx.conf lacks %q", want)
 		}
 	}
-	if strings.Contains(conf, "listen 80") || strings.Contains(conf, "listen 8080") {
-		t.Fatal("a plain-HTTP listener: cargo gets only HTTP/1.1 there")
+	// No TLS listener, and no certificate to serve.
+	for _, unwanted := range []string{" ssl;", "ssl_certificate", "http2", "8443", "$scheme"} {
+		if strings.Contains(conf, unwanted) {
+			t.Errorf("nginx.conf has %q", unwanted)
+		}
 	}
 }
 
@@ -366,22 +380,12 @@ func TestCratesMirrorNginxConfParses(t *testing.T) {
 	}
 	s, _ := checkCratesMirror(CratesMirror{})
 	dir := t.TempDir()
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	keyDER, _ := x509.MarshalECPrivateKey(key)
-	tpl := &x509.Certificate{SerialNumber: big.NewInt(2), NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour), DNSNames: []string{"x"}}
-	der, _ := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
-	for name, data := range map[string][]byte{
-		"nginx.conf": []byte(strings.ReplaceAll(cratesMirrorNginxConf(s), "@RESOLVER@", "127.0.0.1")),
-		"tls.crt":    pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
-		"tls.key":    pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}),
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
+	conf := strings.ReplaceAll(cratesMirrorNginxConf(s, cratesMirrorURL("arc-systems", "cluster.local")), "@RESOLVER@", "127.0.0.1")
+	if err := os.WriteFile(filepath.Join(dir, "nginx.conf"), []byte(conf), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	out, err := exec.Command("docker", "run", "--rm", "--user", "101",
 		"-v", filepath.Join(dir, "nginx.conf")+":"+cratesMirrorConfigDir+"/nginx.conf:ro",
-		"-v", dir+":"+cratesMirrorTLSDir+":ro",
 		"--tmpfs", cratesMirrorDataDir+":uid=101", "--tmpfs", "/tmp:uid=101",
 		DefaultCratesMirrorImage, "sh", "-c",
 		"mkdir -p "+cratesMirrorDataDir+"/tmp "+cratesMirrorDataDir+"/cache && nginx -t -c "+cratesMirrorConfigDir+"/nginx.conf").CombinedOutput()
@@ -419,18 +423,20 @@ func TestCheckCratesMirrorAndActionsCache(t *testing.T) {
 }
 
 func TestCheckPoolRefusesABadCratesMirror(t *testing.T) {
-	for _, m := range []*PoolCratesMirror{
-		{},
-		{CACertificate: pulumi.String("not a certificate")},
-		{CACertificate: pulumi.String(testCA), Namespace: sp("Not_A_Namespace")},
-	} {
+	a := withApp(basePool())
+	a.CratesMirror = &PoolCratesMirror{Namespace: sp("Not_A_Namespace")}
+	if err := checkPool(a); err == nil || !strings.Contains(err.Error(), "cratesMirror.namespace") {
+		t.Errorf("%+v: %v", a.CratesMirror, err)
+	}
+	// v0.7's caCertificate is accepted, whatever it holds, and ignored.
+	for _, m := range []*PoolCratesMirror{{}, {CACertificate: pulumi.String("v0.7's CA")}} {
 		a := withApp(basePool())
 		a.CratesMirror = m
-		if err := checkPool(a); err == nil || !strings.Contains(err.Error(), "cratesMirror") {
+		if err := checkPool(a); err != nil {
 			t.Errorf("%+v: %v", m, err)
 		}
 	}
-	a := withApp(basePool())
+	a = withApp(basePool())
 	a.ActionsCache = &PoolActionsCache{Namespace: sp("-bad")}
 	if err := checkPool(a); err == nil || !strings.Contains(err.Error(), "actionsCache.namespace") {
 		t.Fatal(err)
@@ -445,7 +451,7 @@ func TestThePoolsNetworkPolicyLetsRunnersReachTheCaches(t *testing.T) {
 	if len(allow) != 2 {
 		t.Fatalf("allow %+v", allow)
 	}
-	want := map[string]int{cratesMirrorName: cratesMirrorPort, actionsCacheName: actionsCachePort}
+	want := map[string]int{cratesMirrorName: 8080, actionsCacheName: actionsCachePort}
 	for _, rule := range allow {
 		app := rule.PodLabels["app"]
 		if rule.NamespaceLabels["kubernetes.io/metadata.name"] != "arc-systems" || len(rule.Ports) != 1 || rule.Ports[0] != want[app] {
@@ -454,49 +460,52 @@ func TestThePoolsNetworkPolicyLetsRunnersReachTheCaches(t *testing.T) {
 	}
 }
 
-// The CA reaches the hooks ConfigMap from the Controller's output.
-func TestThePoolsHooksCarryTheMirrorsCA(t *testing.T) {
-	m := runPool(t, cachedPool())
-	data := m.find(t, "kubernetes:core/v1:ConfigMap", "-hooks").inputs["data"].ObjectValue()
-	if data[cratesMirrorCAFile].StringValue() != testCA {
-		t.Fatalf("CA file %q", data[cratesMirrorCAFile].StringValue())
-	}
+// The pool's hooks ConfigMap has the mirror's hook, and v0.7's caCertificate, still passed, changes
+// nothing in it.
+func TestThePoolsHooksIgnoreTheOldCACertificate(t *testing.T) {
+	data := runPool(t, cachedPool()).find(t, "kubernetes:core/v1:ConfigMap", "-hooks").inputs["data"].ObjectValue()
 	for _, f := range []resource.PropertyKey{cratesMirrorHookFile, actionsCacheHookFile, jobStartedHook} {
 		if !data.HasValue(f) {
 			t.Fatalf("hooks ConfigMap lacks %s", f)
 		}
+	}
+	a := cachedPool()
+	a.CratesMirror.CACertificate = pulumi.String("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+	old := runPool(t, a).find(t, "kubernetes:core/v1:ConfigMap", "-hooks").inputs["data"].ObjectValue()
+	if len(old) != len(data) || old[cratesMirrorHookFile].StringValue() != data[cratesMirrorHookFile].StringValue() {
+		t.Fatalf("caCertificate changed the hooks: %v", old)
 	}
 }
 
 func TestControllerCaches(t *testing.T) {
 	m := runController(t, ControllerArgs{Namespace: sp("arc"), CratesMirror: &CratesMirror{}, ActionsCache: &ActionsCache{Size: sp("40Gi"), TTL: sp("720h")}})
 
-	for typ, n := range map[string]int{"tls:index/privateKey:PrivateKey": 2, "tls:index/selfSignedCert:SelfSignedCert": 1, "tls:index/certRequest:CertRequest": 1, "tls:index/locallySignedCert:LocallySignedCert": 1} {
-		if m.count(typ) != n {
-			t.Errorf("%d %s, want %d", m.count(typ), typ, n)
+	// Plain HTTP: no certificate, key or Secret.
+	for _, r := range m.all {
+		if strings.HasPrefix(r.typ, "tls:") || r.typ == "kubernetes:core/v1:Secret" && strings.Contains(r.name, cratesMirrorName) {
+			t.Errorf("%s %s", r.typ, r.name)
 		}
 	}
-	ca := m.find(t, "tls:index/selfSignedCert:SelfSignedCert", "-crates-mirror-ca")
-	if !ca.inputs["isCaCertificate"].BoolValue() {
-		t.Fatal("the CA is not a CA")
-	}
-	csr := m.find(t, "tls:index/certRequest:CertRequest", "-crates-mirror-server")
-	// The fully qualified name jobs use, and the shorter ones; v0.7.0's order, so a deploy does not
-	// replace the certificate.
-	if got := toStrings(csr.inputs["dnsNames"].Mappable().([]any)); strings.Join(got, " ") != "crates-mirror.arc.svc crates-mirror.arc.svc.cluster.local crates-mirror.arc" {
-		t.Fatalf("certificate names %q", got)
-	}
-	secret := m.find(t, "kubernetes:core/v1:Secret", "-crates-mirror-tls")
-	if secret.inputs["type"].StringValue() != "kubernetes.io/tls" || !secret.deleteBeforeReplace {
-		t.Fatalf("TLS secret %v", secret.inputs)
+	config := m.find(t, "kubernetes:core/v1:ConfigMap", "-"+cratesMirrorName)
+	if conf := config.inputs["data"].ObjectValue()["nginx.conf"].StringValue(); !strings.Contains(conf, `"dl":"http://crates-mirror.arc.svc.cluster.local/crates/`) {
+		t.Fatalf("nginx.conf's config.json:\n%s", conf)
 	}
 	nginx := m.find(t, "kubernetes:apps/v1:Deployment", "-"+cratesMirrorName)
 	spec := nginx.inputs["spec"].ObjectValue()
 	if spec["strategy"].ObjectValue()["type"].StringValue() != "Recreate" {
 		t.Fatal("the cache volume is ReadWriteOnce")
 	}
+	pod := spec["template"].ObjectValue()["spec"].ObjectValue()
+	if volumes := pod["volumes"].ArrayValue(); len(volumes) != 3 {
+		t.Fatalf("mirror volumes %v: cache, config and tmp", volumes)
+	}
+	nginxContainer := pod["containers"].ArrayValue()[0].ObjectValue()
+	probe := nginxContainer["readinessProbe"].ObjectValue()["httpGet"].ObjectValue()
+	if probe["scheme"].StringValue() != "HTTP" || probe["port"].NumberValue() != 8080 {
+		t.Fatalf("mirror probe %v", probe)
+	}
 	svc := m.find(t, "kubernetes:core/v1:Service", "-"+cratesMirrorName)
-	if port := svc.inputs["spec"].ObjectValue()["ports"].ArrayValue()[0].ObjectValue(); port["port"].NumberValue() != 443 || port["targetPort"].NumberValue() != cratesMirrorPort {
+	if port := svc.inputs["spec"].ObjectValue()["ports"].ArrayValue()[0].ObjectValue(); port["port"].NumberValue() != 80 || port["targetPort"].NumberValue() != 8080 || port["name"].StringValue() != "http" {
 		t.Fatalf("mirror Service port %v", port)
 	}
 
@@ -556,7 +565,7 @@ func TestTheCachesURLsUseTheFullyQualifiedName(t *testing.T) {
 		}
 		crates, cache := "crates-mirror.arc-systems.svc."+want, "actions-cache.arc-systems.svc."+want
 		for file, lines := range map[string][]string{
-			cratesMirrorHookFile: {"host=" + crates + "\n", "url=https://" + crates + "\n", `getent ahosts "$host."`},
+			cratesMirrorHookFile: {"host=" + crates + "\n", "url=http://" + crates + "\n", `getent ahosts "$host."`},
 			actionsCacheHookFile: {"host=" + cache + "\n", "url=http://" + cache + "/\n", `getent ahosts "$host."`},
 		} {
 			for _, line := range lines {
@@ -569,8 +578,8 @@ func TestTheCachesURLsUseTheFullyQualifiedName(t *testing.T) {
 		if !strings.Contains(conf, `location = "registry-mirror-docker-io.arc-systems.svc.`+want+`:5000"`) || strings.Contains(conf, `.svc:`) {
 			t.Errorf("registry mirror (domain %q):\n%s", domain, conf)
 		}
-		if names := cratesMirrorDNSNames("arc-systems", want); names[1] != crates || names[0] != "crates-mirror.arc-systems.svc" || names[2] != "crates-mirror.arc-systems" {
-			t.Errorf("certificate names %q", names)
+		if conf := cratesMirrorNginxConf(cratesMirrorSettings{}, cratesMirrorURL("arc-systems", want)); !strings.Contains(conf, `"dl":"http://`+crates+`/crates/`) {
+			t.Errorf("config.json (domain %q):\n%s", domain, conf)
 		}
 		if env := actionsCacheEnv("arc-systems", want, actionsCacheSettings{}); env["API_BASE_URL"] != "http://"+cache {
 			t.Errorf("API_BASE_URL %q", env["API_BASE_URL"])
@@ -580,9 +589,9 @@ func TestTheCachesURLsUseTheFullyQualifiedName(t *testing.T) {
 
 func TestTheControllerTakesItsClusterDomain(t *testing.T) {
 	m := runController(t, ControllerArgs{ClusterDomain: sp("k8s.example"), CratesMirror: &CratesMirror{}, ActionsCache: &ActionsCache{}})
-	csr := m.find(t, "tls:index/certRequest:CertRequest", "-crates-mirror-server")
-	if got := toStrings(csr.inputs["dnsNames"].Mappable().([]any)); got[1] != "crates-mirror.arc-systems.svc.k8s.example" {
-		t.Fatalf("certificate names %q", got)
+	conf := m.find(t, "kubernetes:core/v1:ConfigMap", "-"+cratesMirrorName).inputs["data"].ObjectValue()["nginx.conf"].StringValue()
+	if !strings.Contains(conf, `"dl":"http://crates-mirror.arc-systems.svc.k8s.example/crates/`) {
+		t.Fatalf("nginx.conf's config.json:\n%s", conf)
 	}
 	container := m.find(t, "kubernetes:apps/v1:Deployment", "-"+actionsCacheName).inputs["spec"].ObjectValue()["template"].ObjectValue()["spec"].ObjectValue()["containers"].ArrayValue()[0].ObjectValue()
 	for _, e := range container["env"].ArrayValue() {

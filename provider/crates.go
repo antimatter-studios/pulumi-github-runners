@@ -6,14 +6,12 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/pulumi/pulumi-go-provider/infer"
 	appsv1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/apps/v1"
 	corev1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/core/v1"
 	metav1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/meta/v1"
-	"github.com/pulumi/pulumi-tls/sdk/v5/go/tls"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 )
 
@@ -23,14 +21,12 @@ import (
 // static.crates.io, and the job-started hook points cargo at it with source replacement, which cargo
 // reads only from config files.
 //
-// HTTPS, with a CA the plugin makes, because cargo opens at most two connections per host
-// (http_async.rs: set_max_host_connections(2)) and gets HTTP/2 only over TLS. Over plain HTTP/1.1
-// that is two requests in flight for a thousand index files and a thousand crates: on the Ryzen a
-// cold `cargo fetch` of nushell's lockfile (1011 packages) took 39-46 s through a plain-HTTP
-// mirror against 8-19 s from crates.io, and a warm one stalled to 18 s whenever the index's TTL had
-// passed, because nginx holds a keep-alive connection until its background refresh finishes. Over
-// HTTP/2 the same fetch took 14 s cold and 3.9-5.0 s warm (median 4.1 s; crates.io 7.1 s), expired
-// index or not (2026-11-28).
+// Plain HTTP, with no certificate. v0.7.1 served HTTPS with a CA the plugin made, so cargo got
+// HTTP/2, and the job-started hook handed cargo the CA. A tool with its own compiled-in roots never
+// sees that CA: cargo-semver-checks 0.50.0 failed with "invalid peer certificate: UnknownIssuer"
+// (rust-fs-bcachefs run 46193715463). Over plain HTTP no client checks a certificate, and the
+// mirror is only reachable inside the cluster. cargo opens at most two HTTP/1.1 connections per
+// host there, so a cold fetch is slower than over HTTP/2; that is accepted.
 //
 // Anonymous only, like the registry mirror: crates.io is public, and the mirror holds no token.
 
@@ -40,8 +36,9 @@ const DefaultCratesMirrorImage = "ghcr.io/nginx/nginx-unprivileged:1.30.8-alpine
 
 const (
 	cratesMirrorName = "crates-mirror"
-	// cratesMirrorPort is the container's TLS port; the Service serves it on 443.
-	cratesMirrorPort        = 8443
+	// cratesMirrorPort is the container's plain-HTTP port; the Service serves it on 80.
+	cratesMirrorPort        = 8080
+	cratesMirrorServicePort = 80
 	defaultCratesMirrorSize = "20Gi"
 	// A crate file never changes, so the TTL is how long one nobody downloads stays: 30 days since
 	// its last download, least recently used first when the volume is full.
@@ -52,18 +49,12 @@ const (
 	defaultCratesMirrorIndexTTL = "1m"
 	cratesMirrorDataDir         = "/var/cache/crates"
 	cratesMirrorConfigDir       = "/etc/crates-mirror"
-	cratesMirrorTLSDir          = "/etc/crates-mirror-tls"
-	// The hook's files in the hooks ConfigMap.
+	// The hook's file in the hooks ConfigMap.
 	cratesMirrorHookFile = "crates-mirror.sh"
-	cratesMirrorCAFile   = "crates-mirror-ca.pem"
 	// cratesMirrorWorkDir holds the cargo config the hook writes: the runner's work directory, the
 	// parent of every checkout, which jobs' containers see as /__w. Not ~/.cargo, which jobs cache
 	// with actions/cache and restore on runners without the mirror.
-	cratesMirrorWorkDir = "/home/runner/_work"
-	// Ten years: the CA and the server certificate are the cluster's own. Pulumi renews the server
-	// certificate on the first deploy in its last 30 days.
-	cratesMirrorCertHours   = 87600
-	cratesMirrorRenewHours  = 720
+	cratesMirrorWorkDir     = "/home/runner/_work"
 	cratesMirrorNginxUID    = 101
 	cratesMirrorKeysZoneMiB = 64
 )
@@ -89,13 +80,16 @@ func (m *CratesMirror) Annotate(an infer.Annotator) {
 
 // PoolCratesMirror has each job's cargo fetch crates.io through a Controller's cratesMirror.
 type PoolCratesMirror struct {
-	Namespace     *string            `pulumi:"namespace,optional"`
-	CACertificate pulumi.StringInput `pulumi:"caCertificate"`
+	Namespace *string `pulumi:"namespace,optional"`
+	// CACertificate is v0.7's, when the mirror served HTTPS. It is accepted and ignored, so a
+	// program that still passes it deploys.
+	CACertificate pulumi.StringInput `pulumi:"caCertificate,optional"`
 }
 
 func (m *PoolCratesMirror) Annotate(an infer.Annotator) {
 	an.Describe(&m.Namespace, "The namespace of the Controller that runs the mirror. Default arc-systems.")
-	an.Describe(&m.CACertificate, "The mirror's CA certificate (PEM): the Controller's cratesMirrorCaCertificate output.")
+	an.Describe(&m.CACertificate, "Ignored. The mirror serves plain HTTP and has no certificate.")
+	an.Deprecate(&m.CACertificate, "The crates mirror serves plain HTTP and has no CA: remove caCertificate.")
 }
 
 func poolCratesMirrorNamespace(m PoolCratesMirror) string {
@@ -108,12 +102,10 @@ func cratesMirrorHost(namespace, clusterDomain string) string {
 	return serviceFQDN(cratesMirrorName, namespace, clusterDomain)
 }
 
-// cratesMirrorDNSNames are the names the server certificate covers: the fully qualified name jobs
-// use, and the shorter ones, which a client inside the cluster may still use through its search
-// domains. The order is v0.7.0's, so the default domain's certificate request is unchanged.
-func cratesMirrorDNSNames(namespace, clusterDomain string) []string {
-	short := cratesMirrorName + "." + namespace + ".svc"
-	return []string{short, cratesMirrorHost(namespace, clusterDomain), cratesMirrorName + "." + namespace}
+// cratesMirrorURL is the mirror's base URL, which the hook hands cargo and the index's config.json
+// names for downloads.
+func cratesMirrorURL(namespace, clusterDomain string) string {
+	return "http://" + cratesMirrorHost(namespace, clusterDomain)
 }
 
 // cratesMirrorSettings are a mirror's checked inputs.
@@ -178,10 +170,10 @@ func nginxSeconds(d time.Duration) string { return strconv.FormatInt(int64(d/tim
 // container's command fills in from /etc/resolv.conf at start: nginx re-resolves the upstream names
 // itself (crates.io sits behind CDNs whose addresses change), and needs an address to ask.
 //
-// The index's config.json is the mirror's own, with dl pointing back at the mirror on the scheme
-// and host cargo asked for, so cargo downloads every .crate through it as well. Paths under
-// /crates/ are static.crates.io's, which is what that dl template asks for.
-func cratesMirrorNginxConf(s cratesMirrorSettings) string {
+// The index's config.json is the mirror's own, with dl pointing back at the mirror's URL (url, the
+// fully qualified name over plain HTTP), so cargo downloads every .crate through it as well. Paths
+// under /crates/ are static.crates.io's, which is what that dl template asks for.
+func cratesMirrorNginxConf(s cratesMirrorSettings, url string) string {
 	return `# Generated by github-runners (Controller.cratesMirror).
 worker_processes auto;
 pid /tmp/nginx.pid;
@@ -239,12 +231,7 @@ http {
   }
 
   server {
-    listen ` + strconv.Itoa(cratesMirrorPort) + ` ssl;
-    http2 on;
-    ssl_certificate ` + cratesMirrorTLSDir + `/tls.crt;
-    ssl_certificate_key ` + cratesMirrorTLSDir + `/tls.key;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    http2_max_concurrent_streams 256;
+    listen ` + strconv.Itoa(cratesMirrorPort) + `;
 
     location = /healthz {
       default_type text/plain;
@@ -252,7 +239,7 @@ http {
     }
     location = /index/config.json {
       default_type application/json;
-      return 200 '{"dl":"$scheme://$host/crates/{crate}/{crate}-{version}.crate","api":"https://crates.io"}\n';
+      return 200 '{"dl":"` + url + `/crates/{crate}/{crate}-{version}.crate","api":"https://crates.io"}\n';
     }
     location /index/ {
       rewrite ^/index/(.*)$ /$1 break;
@@ -295,37 +282,30 @@ func cratesMirrorCommand() []string {
 // (they run in the checkout), and to container jobs, which see the directory as /__w. A repository's
 // own .cargo/config.toml is nearer and wins. registry.default = "crates-io" keeps `cargo publish`
 // working: with crates-io replaced and no --registry, cargo refuses ("crates-io is replaced with
-// remote registry ...; include `--registry crates-io`"), and the default counts as one. cainfo
-// replaces cargo's CA store, so it is the system's bundle plus the mirror's CA, and is relative, to
-// the directory holding .cargo, so the same file serves /__w.
+// remote registry ...; include `--registry crates-io`"), and the default counts as one. The mirror
+// is plain HTTP, so the hook writes no CA and no TLS setting: cargo and every other tool keep
+// their own CA store, which crates.io's publish API still needs.
 //
-// host is the mirror's fully qualified name, the one cargo gets. Before curl, the hook resolves it
-// with a trailing dot, so without search domains, as a static musl binary resolves it: curl, on
-// glibc, would reach the mirror through the search domains even with a name musl cannot resolve.
-func cratesMirrorHook(host string) string {
+// The URL names the mirror fully, the one cargo gets. Before curl, the hook resolves the name with
+// a trailing dot, so without search domains, as a static musl binary resolves it: curl, on glibc,
+// would reach the mirror through the search domains even with a name musl cannot resolve.
+func cratesMirrorHook(namespace, clusterDomain string) string {
 	return `#!/bin/bash
 # Generated by github-runners (Pool.cratesMirror): cargo fetches crates.io through the cluster's cache.
 set -u
-host=` + host + `
-url=https://` + host + `
-ca=` + hooksDir + `/` + cratesMirrorCAFile + `
+host=` + cratesMirrorHost(namespace, clusterDomain) + `
+url=` + cratesMirrorURL(namespace, clusterDomain) + `
 if ! getent ahosts "$host." > /dev/null 2>&1; then
   echo "crates-mirror: $host. does not resolve without search domains; cargo uses crates.io itself" >&2
   exit 0
 fi
-if ! curl -fsS --max-time 5 --cacert "$ca" -o /dev/null "$url/index/config.json"; then
+if ! curl -fsS --max-time 5 -o /dev/null "$url/index/config.json"; then
   echo "crates-mirror: $url does not answer; cargo uses crates.io itself" >&2
   exit 0
 fi
 dir=` + cratesMirrorWorkDir + `/.cargo
 mkdir -p "$dir" || exit 0
-bundle=/etc/ssl/certs/ca-certificates.crt
-[ -r "$bundle" ] || bundle=/etc/pki/tls/certs/ca-bundle.crt
-if ! cat "$bundle" "$ca" > "$dir/crates-mirror-ca-bundle.pem"; then
-  echo "crates-mirror: could not write the CA bundle; cargo uses crates.io itself" >&2
-  exit 0
-fi
-cat > "$dir/config.toml" <<EOF
+if ! cat > "$dir/config.toml" <<EOF
 # Written by the job-started hook (github-runners Pool.cratesMirror): crates.io through the cluster's cache.
 [source.crates-io]
 replace-with = "crates-mirror"
@@ -335,86 +315,33 @@ registry = "sparse+$url/index/"
 
 [registry]
 default = "crates-io"
-
-[http]
-cainfo = ".cargo/crates-mirror-ca-bundle.pem"
 EOF
+then
+  echo "crates-mirror: could not write $dir/config.toml; cargo uses crates.io itself" >&2
+  rm -f "$dir/config.toml"
+  exit 0
+fi
 echo "crates-mirror: cargo fetches crates.io through $url"
 `
 }
 
-// newCratesMirror creates the mirror's CA and certificate, config, volume, Deployment and Service in
-// the controller's namespace, and returns the CA certificate for the pools.
-func newCratesMirror(ctx *pulumi.Context, name, namespace, clusterDomain string, m CratesMirror, opts ...pulumi.ResourceOption) (pulumi.StringOutput, error) {
+// newCratesMirror creates the mirror's config, volume, Deployment and Service in the controller's
+// namespace.
+func newCratesMirror(ctx *pulumi.Context, name, namespace, clusterDomain string, m CratesMirror, opts ...pulumi.ResourceOption) error {
 	s, err := checkCratesMirror(m)
 	if err != nil {
-		return pulumi.StringOutput{}, err
-	}
-	caKey, err := tls.NewPrivateKey(ctx, name+"-"+cratesMirrorName+"-ca", &tls.PrivateKeyArgs{
-		Algorithm: pulumi.String("ECDSA"), EcdsaCurve: pulumi.StringPtr("P256"),
-	}, opts...)
-	if err != nil {
-		return pulumi.StringOutput{}, err
-	}
-	ca, err := tls.NewSelfSignedCert(ctx, name+"-"+cratesMirrorName+"-ca", &tls.SelfSignedCertArgs{
-		PrivateKeyPem:       caKey.PrivateKeyPem,
-		IsCaCertificate:     pulumi.BoolPtr(true),
-		MaxPathLength:       pulumi.IntPtr(0),
-		SetSubjectKeyId:     pulumi.BoolPtr(true),
-		ValidityPeriodHours: pulumi.Int(cratesMirrorCertHours),
-		AllowedUses:         pulumi.ToStringArray([]string{"cert_signing", "crl_signing"}),
-		Subject: &tls.SelfSignedCertSubjectArgs{
-			CommonName:   pulumi.StringPtr("github-runners crates mirror CA (" + namespace + ")"),
-			Organization: pulumi.StringPtr("github-runners"),
-		},
-	}, opts...)
-	if err != nil {
-		return pulumi.StringOutput{}, err
-	}
-	serverKey, err := tls.NewPrivateKey(ctx, name+"-"+cratesMirrorName+"-server", &tls.PrivateKeyArgs{
-		Algorithm: pulumi.String("ECDSA"), EcdsaCurve: pulumi.StringPtr("P256"),
-	}, opts...)
-	if err != nil {
-		return pulumi.StringOutput{}, err
-	}
-	csr, err := tls.NewCertRequest(ctx, name+"-"+cratesMirrorName+"-server", &tls.CertRequestArgs{
-		PrivateKeyPem: serverKey.PrivateKeyPem,
-		DnsNames:      pulumi.ToStringArray(cratesMirrorDNSNames(namespace, clusterDomain)),
-		// v0.7.0's, so the certificate request is unchanged: clients check the names above.
-		Subject: &tls.CertRequestSubjectArgs{CommonName: pulumi.StringPtr(cratesMirrorName + "." + namespace + ".svc")},
-	}, opts...)
-	if err != nil {
-		return pulumi.StringOutput{}, err
-	}
-	cert, err := tls.NewLocallySignedCert(ctx, name+"-"+cratesMirrorName+"-server", &tls.LocallySignedCertArgs{
-		CertRequestPem:      csr.CertRequestPem,
-		CaCertPem:           ca.CertPem,
-		CaPrivateKeyPem:     caKey.PrivateKeyPem,
-		ValidityPeriodHours: pulumi.Int(cratesMirrorCertHours),
-		EarlyRenewalHours:   pulumi.IntPtr(cratesMirrorRenewHours),
-		AllowedUses:         pulumi.ToStringArray([]string{"digital_signature", "key_encipherment", "server_auth"}),
-	}, opts...)
-	if err != nil {
-		return pulumi.StringOutput{}, err
+		return err
 	}
 
 	labels := pulumi.StringMap{"app": pulumi.String(cratesMirrorName)}
 	meta := &metav1.ObjectMetaArgs{Name: pulumi.String(cratesMirrorName), Namespace: pulumi.String(namespace)}
-	secret, err := corev1.NewSecret(ctx, name+"-"+cratesMirrorName+"-tls", &corev1.SecretArgs{
-		Metadata:   &metav1.ObjectMetaArgs{Name: pulumi.String(cratesMirrorName + "-tls"), Namespace: pulumi.String(namespace)},
-		Type:       pulumi.String("kubernetes.io/tls"),
-		StringData: pulumi.StringMap{"tls.crt": cert.CertPem, "tls.key": serverKey.PrivateKeyPem},
-	}, append(opts, fixedName)...)
-	if err != nil {
-		return pulumi.StringOutput{}, err
-	}
-	conf := cratesMirrorNginxConf(s)
+	conf := cratesMirrorNginxConf(s, cratesMirrorURL(namespace, clusterDomain))
 	config, err := corev1.NewConfigMap(ctx, name+"-"+cratesMirrorName, &corev1.ConfigMapArgs{
 		Metadata: meta,
 		Data:     pulumi.StringMap{"nginx.conf": pulumi.String(conf)},
 	}, append(opts, fixedName)...)
 	if err != nil {
-		return pulumi.StringOutput{}, err
+		return err
 	}
 	claim := &corev1.PersistentVolumeClaimSpecArgs{
 		AccessModes: pulumi.StringArray{pulumi.String("ReadWriteOnce")},
@@ -430,11 +357,11 @@ func newCratesMirror(ctx *pulumi.Context, name, namespace, clusterDomain string,
 		Spec:     claim,
 	}, opts...)
 	if err != nil {
-		return pulumi.StringOutput{}, err
+		return err
 	}
 
 	probe := &corev1.ProbeArgs{HttpGet: &corev1.HTTPGetActionArgs{
-		Path: pulumi.String("/healthz"), Port: pulumi.Int(cratesMirrorPort), Scheme: pulumi.String("HTTPS"),
+		Path: pulumi.String("/healthz"), Port: pulumi.Int(cratesMirrorPort), Scheme: pulumi.String("HTTP"),
 	}}
 	pod := &corev1.PodSpecArgs{
 		AutomountServiceAccountToken: pulumi.Bool(false),
@@ -450,7 +377,7 @@ func newCratesMirror(ctx *pulumi.Context, name, namespace, clusterDomain string,
 			Image:           pulumi.String(orDefault(m.Image, DefaultCratesMirrorImage)),
 			ImagePullPolicy: pulumi.String("IfNotPresent"),
 			Command:         pulumi.ToStringArray(cratesMirrorCommand()),
-			Ports:           corev1.ContainerPortArray{&corev1.ContainerPortArgs{Name: pulumi.String("https"), ContainerPort: pulumi.Int(cratesMirrorPort)}},
+			Ports:           corev1.ContainerPortArray{&corev1.ContainerPortArgs{Name: pulumi.String("http"), ContainerPort: pulumi.Int(cratesMirrorPort)}},
 			ReadinessProbe:  probe,
 			LivenessProbe:   probe,
 			Resources: &corev1.ResourceRequirementsArgs{
@@ -467,7 +394,6 @@ func newCratesMirror(ctx *pulumi.Context, name, namespace, clusterDomain string,
 			VolumeMounts: corev1.VolumeMountArray{
 				&corev1.VolumeMountArgs{Name: pulumi.String("cache"), MountPath: pulumi.String(cratesMirrorDataDir)},
 				&corev1.VolumeMountArgs{Name: pulumi.String("config"), MountPath: pulumi.String(cratesMirrorConfigDir), ReadOnly: pulumi.Bool(true)},
-				&corev1.VolumeMountArgs{Name: pulumi.String("tls"), MountPath: pulumi.String(cratesMirrorTLSDir), ReadOnly: pulumi.Bool(true)},
 				&corev1.VolumeMountArgs{Name: pulumi.String("tmp"), MountPath: pulumi.String("/tmp")},
 			},
 		}},
@@ -477,18 +403,15 @@ func newCratesMirror(ctx *pulumi.Context, name, namespace, clusterDomain string,
 				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSourceArgs{ClaimName: pvc.Metadata.Name().Elem()},
 			},
 			&corev1.VolumeArgs{Name: pulumi.String("config"), ConfigMap: &corev1.ConfigMapVolumeSourceArgs{Name: config.Metadata.Name()}},
-			&corev1.VolumeArgs{Name: pulumi.String("tls"), Secret: &corev1.SecretVolumeSourceArgs{SecretName: secret.Metadata.Name()}},
 			&corev1.VolumeArgs{Name: pulumi.String("tmp"), EmptyDir: &corev1.EmptyDirVolumeSourceArgs{}},
 		},
 	}
 	if class := orDefault(m.PriorityClassName, ""); class != "" {
 		pod.PriorityClassName = pulumi.String(class)
 	}
-	// nginx reads its config and certificate at start: either changing restarts the pod.
-	digest := cert.CertPem.ApplyT(func(pem string) string {
-		sum := sha256.Sum256([]byte(conf + "\x00" + pem))
-		return hex.EncodeToString(sum[:])
-	}).(pulumi.StringOutput)
+	// nginx reads its config at start: a change restarts the pod.
+	sum := sha256.Sum256([]byte(conf))
+	digest := hex.EncodeToString(sum[:])
 	// Recreate: the volume is ReadWriteOnce, so a rolling update's new pod could not mount it.
 	if _, err := appsv1.NewDeployment(ctx, name+"-"+cratesMirrorName, &appsv1.DeploymentArgs{
 		Metadata: meta,
@@ -499,45 +422,31 @@ func newCratesMirror(ctx *pulumi.Context, name, namespace, clusterDomain string,
 			Template: &corev1.PodTemplateSpecArgs{
 				Metadata: &metav1.ObjectMetaArgs{
 					Labels:      labels,
-					Annotations: pulumi.StringMap{"github-runners.antimatter.studios/config-sha256": digest},
+					Annotations: pulumi.StringMap{"github-runners.antimatter.studios/config-sha256": pulumi.String(digest)},
 				},
 				Spec: pod,
 			},
 		},
 	}, opts...); err != nil {
-		return pulumi.StringOutput{}, err
+		return err
 	}
 	if _, err := corev1.NewService(ctx, name+"-"+cratesMirrorName, &corev1.ServiceArgs{
 		Metadata: meta,
 		Spec: &corev1.ServiceSpecArgs{
 			Selector: labels,
 			Ports: corev1.ServicePortArray{&corev1.ServicePortArgs{
-				Name: pulumi.String("https"), Port: pulumi.Int(443), TargetPort: pulumi.Int(cratesMirrorPort),
+				Name: pulumi.String("http"), Port: pulumi.Int(cratesMirrorServicePort), TargetPort: pulumi.Int(cratesMirrorPort),
 			}},
 		},
 	}, opts...); err != nil {
-		return pulumi.StringOutput{}, err
+		return err
 	}
-	return ca.CertPem, nil
+	return nil
 }
-
-// pemCertificatePattern is one PEM certificate block, which is what the hook hands curl and cargo.
-var pemCertificatePattern = regexp.MustCompile(`^\s*-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*$`)
 
 func checkPoolCratesMirror(m PoolCratesMirror) error {
 	if namespace := poolCratesMirrorNamespace(m); !namespacePattern.MatchString(namespace) {
 		return fmt.Errorf("cratesMirror.namespace %q must be a namespace name", namespace)
 	}
-	if m.CACertificate == nil {
-		return fmt.Errorf("cratesMirror.caCertificate is required: the Controller's cratesMirrorCaCertificate")
-	}
-	// A value a preview does not know yet is checked when it is known, on the update.
-	if pem, ok := known[string](m.CACertificate); ok && !pemCertificatePattern.MatchString(pem) {
-		return fmt.Errorf("cratesMirror.caCertificate must be one PEM certificate")
-	}
 	return nil
 }
-
-// trimmedPEM is the CA as the hook's file: one trailing newline, so the bundle the hook appends it
-// to stays one certificate per block.
-func trimmedPEM(pem string) string { return strings.TrimSpace(pem) + "\n" }

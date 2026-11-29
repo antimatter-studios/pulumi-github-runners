@@ -38,7 +38,7 @@ const pool = new runners.Pool("pool", {
     env: { INTEGRATION_POOL_REVISION: poolRevision },
     // With manageMaxRunners the agent owns the live maxRunners; maxRunners is only its start value.
     maxRunnersAgent: { enabled: manageMaxRunners },
-    cratesMirror: { caCertificate: controller.cratesMirrorCaCertificate },
+    cratesMirror: {},
     actionsCache: {},
 }, { dependsOn: [controller] });
 
@@ -56,4 +56,3 @@ new runners.GateAgent("gate", {
 
 exports.poolNamespace = pool.namespace;
 exports.controllerNamespace = controller.namespace;
-exports.cratesMirrorCaCertificate = controller.cratesMirrorCaCertificate;

@@ -181,7 +181,7 @@ func (s hookSteps) reserved(name string) bool {
 		return true
 	case gateClaimFile:
 		return s.claim
-	case cratesMirrorHookFile, cratesMirrorCAFile:
+	case cratesMirrorHookFile:
 		return s.cratesMirror != ""
 	case actionsCacheHookFile:
 		return s.actionsCache != ""
@@ -189,8 +189,7 @@ func (s hookSteps) reserved(name string) bool {
 	return false
 }
 
-// poolHookFiles is the hook directory for the given steps; rejectForks and custom come from h. The
-// crates mirror's CA file is not here: it is an Output, which NewPool adds.
+// poolHookFiles is the hook directory for the given steps; rejectForks and custom come from h.
 func poolHookFiles(h PoolHook, s hookSteps) (map[string]string, error) {
 	files := map[string]string{}
 	for name, content := range h.Files {
@@ -208,7 +207,7 @@ func poolHookFiles(h PoolHook, s hookSteps) (map[string]string, error) {
 		files[gateClaimFile] = gateClaimHook
 	}
 	if s.cratesMirror != "" {
-		files[cratesMirrorHookFile] = cratesMirrorHook(cratesMirrorHost(s.cratesMirror, s.domain()))
+		files[cratesMirrorHookFile] = cratesMirrorHook(s.cratesMirror, s.domain())
 	}
 	if s.actionsCache != "" {
 		files[actionsCacheHookFile] = actionsCacheHook(s.actionsCache, s.domain())

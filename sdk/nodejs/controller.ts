@@ -24,10 +24,6 @@ export class Controller extends pulumi.ComponentResource {
         return obj['__pulumiType'] === Controller.__pulumiType;
     }
 
-    /**
-     * The crates mirror's CA certificate (PEM), for each Pool's cratesMirror.caCertificate. Empty without cratesMirror.
-     */
-    declare public /*out*/ readonly cratesMirrorCaCertificate: pulumi.Output<string>;
     declare public readonly namespace: pulumi.Output<string>;
 
     /**
@@ -55,9 +51,7 @@ export class Controller extends pulumi.ComponentResource {
             resourceInputs["registryMirror"] = args?.registryMirror;
             resourceInputs["resources"] = args?.resources;
             resourceInputs["version"] = args?.version;
-            resourceInputs["cratesMirrorCaCertificate"] = undefined /*out*/;
         } else {
-            resourceInputs["cratesMirrorCaCertificate"] = undefined /*out*/;
             resourceInputs["namespace"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);
@@ -74,11 +68,11 @@ export interface ControllerArgs {
      */
     actionsCache?: inputs.ActionsCacheArgs;
     /**
-     * The cluster's DNS domain (the kubelet's --cluster-domain). Default cluster.local. The crates mirror's certificate and the actions cache's own URLs use the Services' fully qualified names, <service>.<namespace>.svc.<clusterDomain>, which resolve without search domains; each Pool's clusterDomain must match.
+     * The cluster's DNS domain (the kubelet's --cluster-domain). Default cluster.local. The crates mirror's config.json and the actions cache's own URLs use the Services' fully qualified names, <service>.<namespace>.svc.<clusterDomain>, which resolve without search domains; each Pool's clusterDomain must match.
      */
     clusterDomain?: string;
     /**
-     * A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the HTTPS Service crates-mirror:443 with its own CA (the cratesMirrorCaCertificate output), for pools with cratesMirror set. Off unless set.
+     * A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the plain-HTTP Service crates-mirror:80, for pools with cratesMirror set. Off unless set.
      */
     cratesMirror?: inputs.CratesMirrorArgs;
     /**

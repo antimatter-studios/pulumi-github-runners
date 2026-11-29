@@ -90,9 +90,9 @@ func (a *ControllerArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.Monitoring, "Scraping, alerts, a dashboard and a metrics NetworkPolicy. Off unless set; setting it also serves the controller's own metrics on :8080/metrics.")
 	an.Describe(&a.PrePull, "Keep runner images on every node with a DaemonSet, so pods scaled from zero do not wait for them to pull. Off unless set; {} pre-pulls the default runner and podman images.")
 	an.Describe(&a.RegistryMirror, "A pull-through cache for public registries (default docker.io, ghcr.io, quay.io) in the controller's namespace, as Services "+registryMirrorName+"-<host>:"+strconv.Itoa(registryMirrorPort)+", for pools with registryMirror set. Off unless set. Every runner pod starts with empty image storage, and Docker Hub allows 100 anonymous pulls an hour per IPv4 address, which a machine's runners share.")
-	an.Describe(&a.CratesMirror, "A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the HTTPS Service "+cratesMirrorName+":443 with its own CA (the cratesMirrorCaCertificate output), for pools with cratesMirror set. Off unless set.")
+	an.Describe(&a.CratesMirror, "A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the plain-HTTP Service "+cratesMirrorName+":80, for pools with cratesMirror set. Off unless set.")
 	an.Describe(&a.ActionsCache, "A GitHub Actions cache server (falcondev-oss/github-actions-cache-server) in the controller's namespace, as the Service "+actionsCacheName+":80, for pools with actionsCache set: caches stay in the cluster, shared across a repository's workflows and runs, per repository and branch as on GitHub. Off unless set.")
-	an.Describe(&a.ClusterDomain, "The cluster's DNS domain (the kubelet's --cluster-domain). Default "+defaultClusterDomain+". The crates mirror's certificate and the actions cache's own URLs use the Services' fully qualified names, <service>.<namespace>.svc.<clusterDomain>, which resolve without search domains; each Pool's clusterDomain must match.")
+	an.Describe(&a.ClusterDomain, "The cluster's DNS domain (the kubelet's --cluster-domain). Default "+defaultClusterDomain+". The crates mirror's config.json and the actions cache's own URLs use the Services' fully qualified names, <service>.<namespace>.svc.<clusterDomain>, which resolve without search domains; each Pool's clusterDomain must match.")
 	an.Describe(&a.PriorityClassName, "The controller manager pod's PriorityClass, e.g. a high one so runners cannot starve it. Default: none. The class must exist. The listeners' is each Pool's listenerPriorityClassName.")
 	an.Describe(&a.Resources, "The controller manager container's requests and limits. Set, it replaces the default block whole (requests 100m CPU and 128Mi, limits 500m and 512Mi), so a limit left out is no limit.")
 }
@@ -107,13 +107,11 @@ func (r *ContainerResources) Annotate(an infer.Annotator) {
 // Controller is ARC's controller, and the device plugins runner pods take devices from.
 type Controller struct {
 	pulumi.ResourceState
-	Namespace                 pulumi.StringOutput `pulumi:"namespace"`
-	CratesMirrorCACertificate pulumi.StringOutput `pulumi:"cratesMirrorCaCertificate"`
+	Namespace pulumi.StringOutput `pulumi:"namespace"`
 }
 
 func (c *Controller) Annotate(an infer.Annotator) {
 	an.Describe(c, "Actions Runner Controller for one cluster, and the device plugins its runner pods use.")
-	an.Describe(&c.CratesMirrorCACertificate, "The crates mirror's CA certificate (PEM), for each Pool's cratesMirror.caCertificate. Empty without cratesMirror.")
 	an.SetToken("index", "Controller")
 }
 
@@ -271,13 +269,10 @@ func NewController(ctx *pulumi.Context, name string, a ControllerArgs, opts ...p
 			return nil, err
 		}
 	}
-	c.CratesMirrorCACertificate = pulumi.String("").ToStringOutput()
 	if a.CratesMirror != nil {
-		ca, err := newCratesMirror(ctx, name, namespace, clusterDomainOf(a.ClusterDomain), *a.CratesMirror, child, inNS)
-		if err != nil {
+		if err := newCratesMirror(ctx, name, namespace, clusterDomainOf(a.ClusterDomain), *a.CratesMirror, child, inNS); err != nil {
 			return nil, err
 		}
-		c.CratesMirrorCACertificate = ca
 	}
 	if a.ActionsCache != nil {
 		if err := newActionsCache(ctx, name, namespace, clusterDomainOf(a.ClusterDomain), *a.ActionsCache, child, inNS); err != nil {
@@ -290,7 +285,7 @@ func NewController(ctx *pulumi.Context, name string, a ControllerArgs, opts ...p
 		}
 	}
 	c.Namespace = release.Namespace.Elem()
-	if err := ctx.RegisterResourceOutputs(c, pulumi.Map{"namespace": c.Namespace, "cratesMirrorCaCertificate": c.CratesMirrorCACertificate}); err != nil {
+	if err := ctx.RegisterResourceOutputs(c, pulumi.Map{"namespace": c.Namespace}); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -362,11 +357,6 @@ func NewPool(ctx *pulumi.Context, name string, a PoolArgs, opts ...pulumi.Resour
 		return nil, err
 	}
 	hookData := pulumi.ToStringMap(files)
-	if a.CratesMirror != nil {
-		// The CA is the Controller's output, so the ConfigMap waits for it, and follows it when the
-		// Controller makes a new one.
-		hookData[cratesMirrorCAFile] = a.CratesMirror.CACertificate.ToStringOutput().ApplyT(trimmedPEM).(pulumi.StringOutput)
-	}
 	hooks, err := corev1.NewConfigMap(ctx, name+"-hooks", &corev1.ConfigMapArgs{
 		Metadata: &metav1.ObjectMetaArgs{Name: pulumi.String(hooksConfigMap), Namespace: pulumi.String(namespace)},
 		Data:     hookData,
