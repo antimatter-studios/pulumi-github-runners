@@ -15,7 +15,7 @@ type GateAgentArgs struct {
 	ListenerNamespace *string            `pulumi:"listenerNamespace,optional"`
 	RunnerNamespaces  []string           `pulumi:"runnerNamespaces"`
 	Interval          *string            `pulumi:"interval,optional"`
-	ImagePull         GateAgentImagePull `pulumi:"imagePull"`
+	ImagePull         *GateAgentImagePull `pulumi:"imagePull"`
 
 	NetworkPolicy *GateAgentNetworkPolicy `pulumi:"networkPolicy,optional"`
 

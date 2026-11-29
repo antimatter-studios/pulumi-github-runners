@@ -26,7 +26,7 @@ func testGateAgentArgs() GateAgentArgs {
 		Token:            pulumi.String(testGateAgentToken),
 		Image:            testGateAgentImage,
 		RunnerNamespaces: []string{"arc-runners-ryzen"},
-		ImagePull: GateAgentImagePull{
+		ImagePull: &GateAgentImagePull{
 			Username: "agent",
 			Password: pulumi.String(testGateAgentPassword),
 		},

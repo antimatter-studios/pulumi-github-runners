@@ -37,7 +37,7 @@ func NewGateAgent(ctx *pulumi.Context, name string, a GateAgentArgs, opts ...pul
 	if err != nil {
 		return nil, err
 	}
-	pullSecret, err := corev1.NewSecret(ctx, name+"-image-pull", gateAgentImagePullSecret(namespace, a.ImagePull), child)
+	pullSecret, err := corev1.NewSecret(ctx, name+"-image-pull", gateAgentImagePullSecret(namespace, *a.ImagePull), child)
 	if err != nil {
 		return nil, err
 	}

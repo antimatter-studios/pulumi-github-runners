@@ -48,7 +48,7 @@ func checkGateAgent(a GateAgentArgs) error {
 			return errors.New("gate agent: runnerNamespaces must not contain an empty namespace")
 		}
 	}
-	if strings.TrimSpace(a.ImagePull.Username) == "" || a.ImagePull.Password == nil {
+	if a.ImagePull == nil || strings.TrimSpace(a.ImagePull.Username) == "" || a.ImagePull.Password == nil {
 		return errors.New("gate agent: imagePull.username and imagePull.password are required")
 	}
 	if a.NetworkPolicy != nil {
