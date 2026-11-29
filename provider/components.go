@@ -3,6 +3,7 @@ package githubrunners
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 
 	github "github.com/pulumi/pulumi-github/sdk/v6/go/github"
@@ -46,6 +47,7 @@ type ControllerArgs struct {
 	RegistryMirror    *RegistryMirror `pulumi:"registryMirror,optional"`
 	CratesMirror      *CratesMirror   `pulumi:"cratesMirror,optional"`
 	ActionsCache      *ActionsCache   `pulumi:"actionsCache,optional"`
+	SwapPlugin        *SwapPlugin     `pulumi:"swapPlugin,optional"`
 	ClusterDomain     *string         `pulumi:"clusterDomain,optional"`
 
 	PriorityClassName *string             `pulumi:"priorityClassName,optional"`
@@ -92,6 +94,7 @@ func (a *ControllerArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.RegistryMirror, "A pull-through cache for public registries (default docker.io, ghcr.io, quay.io) in the controller's namespace, as Services "+registryMirrorName+"-<host>:"+strconv.Itoa(registryMirrorPort)+", for pools with registryMirror set. Off unless set. Every runner pod starts with empty image storage, and Docker Hub allows 100 anonymous pulls an hour per IPv4 address, which a machine's runners share.")
 	an.Describe(&a.CratesMirror, "A pull-through cache for crates.io (index.crates.io and static.crates.io) in the controller's namespace, as the plain-HTTP Service "+cratesMirrorName+":80, for pools with cratesMirror set. Off unless set.")
 	an.Describe(&a.ActionsCache, "A GitHub Actions cache server (falcondev-oss/github-actions-cache-server) in the controller's namespace, as the Service "+actionsCacheName+":80, for pools with actionsCache set: caches stay in the cluster, shared across a repository's workflows and runs, per repository and branch as on GitHub. Off unless set.")
+	an.Describe(&a.SwapPlugin, "A containerd NRI plugin on every node, as the DaemonSet "+swapPluginName+" in the controller's namespace, that gives every container of a pool with swapPerContainer exactly that much swap (cgroup memory.swap.max), in place of LimitedSwap's share of its memory request. Containers of other pods keep the kubelet's swap. Off unless set. Needs containerd with NRI enabled, which it is by default from containerd 2.0 (k3s 1.33+); the plugin connects to its socket and needs no containerd restart. A node where the plugin is not running starts containers with the kubelet's swap.")
 	an.Describe(&a.ClusterDomain, "The cluster's DNS domain (the kubelet's --cluster-domain). Default "+defaultClusterDomain+". The crates mirror's config.json and the actions cache's own URLs use the Services' fully qualified names, <service>.<namespace>.svc.<clusterDomain>, which resolve without search domains; each Pool's clusterDomain must match.")
 	an.Describe(&a.PriorityClassName, "The controller manager pod's PriorityClass, e.g. a high one so runners cannot starve it. Default: none. The class must exist. The listeners' is each Pool's listenerPriorityClassName.")
 	an.Describe(&a.Resources, "The controller manager container's requests and limits. Set, it replaces the default block whole (requests 100m CPU and 128Mi, limits 500m and 512Mi), so a limit left out is no limit.")
@@ -177,6 +180,11 @@ func NewController(ctx *pulumi.Context, name string, a ControllerArgs, opts ...p
 	if a.ActionsCache != nil {
 		if _, err := checkActionsCache(*a.ActionsCache); err != nil {
 			return nil, err
+		}
+	}
+	if a.SwapPlugin != nil {
+		if err := checkSwapPlugin(*a.SwapPlugin); err != nil {
+			return nil, fmt.Errorf("controller: %w", err)
 		}
 	}
 	if a.Resources != nil && len(a.Resources.values()) == 0 {
@@ -276,6 +284,11 @@ func NewController(ctx *pulumi.Context, name string, a ControllerArgs, opts ...p
 	}
 	if a.ActionsCache != nil {
 		if err := newActionsCache(ctx, name, namespace, clusterDomainOf(a.ClusterDomain), *a.ActionsCache, child, inNS); err != nil {
+			return nil, err
+		}
+	}
+	if a.SwapPlugin != nil {
+		if _, err := newSwapPlugin(ctx, name, namespace, *a.SwapPlugin, child, inNS); err != nil {
 			return nil, err
 		}
 	}

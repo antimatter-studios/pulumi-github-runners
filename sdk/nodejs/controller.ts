@@ -50,6 +50,7 @@ export class Controller extends pulumi.ComponentResource {
             resourceInputs["priorityClassName"] = args?.priorityClassName;
             resourceInputs["registryMirror"] = args?.registryMirror;
             resourceInputs["resources"] = args?.resources;
+            resourceInputs["swapPlugin"] = args?.swapPlugin;
             resourceInputs["version"] = args?.version;
         } else {
             resourceInputs["namespace"] = undefined /*out*/;
@@ -112,6 +113,10 @@ export interface ControllerArgs {
      * The controller manager container's requests and limits. Set, it replaces the default block whole (requests 100m CPU and 128Mi, limits 500m and 512Mi), so a limit left out is no limit.
      */
     resources?: inputs.ContainerResourcesArgs;
+    /**
+     * A containerd NRI plugin on every node, as the DaemonSet nri-runner-swap in the controller's namespace, that gives every container of a pool with swapPerContainer exactly that much swap (cgroup memory.swap.max), in place of LimitedSwap's share of its memory request. Containers of other pods keep the kubelet's swap. Off unless set. Needs containerd with NRI enabled, which it is by default from containerd 2.0 (k3s 1.33+); the plugin connects to its socket and needs no containerd restart. A node where the plugin is not running starts containers with the kubelet's swap.
+     */
+    swapPlugin?: inputs.SwapPluginArgs;
     /**
      * The ARC chart version. Default 0.15.1.
      */

@@ -132,6 +132,7 @@ type PoolArgs struct {
 	NodeSelector       map[string]string `pulumi:"nodeSelector,optional"`
 	PriorityClassName  *string           `pulumi:"priorityClassName,optional"`
 	BlockioClass       *string           `pulumi:"blockioClass,optional"`
+	SwapPerContainer   *string           `pulumi:"swapPerContainer,optional"`
 	Devices            map[string]string `pulumi:"devices,optional"`
 	SupplementalGroups []int             `pulumi:"supplementalGroups,optional"`
 
@@ -227,11 +228,12 @@ func (a *PoolArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.ClusterDomain, "The cluster's DNS domain (the kubelet's --cluster-domain), the Controller's clusterDomain. Default "+defaultClusterDomain+". The registry mirror, crates mirror and actions cache URLs jobs get name each Service fully, <service>.<namespace>.svc.<clusterDomain>, so they resolve without search domains: runner pods use ndots:1, and musl, unlike glibc, does not fall back to the search domains for a dotted name.")
 	an.Describe(&a.CPULimit, "The runner container's CPU limit. Defaults to no container CPU limit. A pod-level CPU limit takes precedence.")
 	an.Describe(&a.MemoryLimit, "The runner container's memory limit. Defaults to none. A pod-level memory limit takes precedence.")
-	an.Describe(&a.DockerMemoryRequest, "The Docker sidecar's memory request. Default 128Mi. Docker builds and job services run here, so with LimitedSwap this request is also what sizes the sidecar's swap.")
+	an.Describe(&a.DockerMemoryRequest, "The Docker sidecar's memory request. Default 128Mi. Docker builds and job services run here, so with LimitedSwap this request is also what sizes the sidecar's swap, unless swapPerContainer is set.")
 	an.Describe(&a.DockerMemoryLimit, "The Docker sidecar's memory limit. Defaults to none. A pod-level memory limit takes precedence.")
 	an.Describe(&a.PodResources, "One budget the runner and its Docker sidecar share. A pod-level CPU or memory limit replaces the corresponding container limits.")
 	an.Describe(&a.PriorityClassName, "The runner pods' PriorityClass, e.g. a low one so the cluster's own services win under pressure and runners are evicted first. The class must exist.")
 	an.Describe(&a.BlockioClass, "The containerd blockio class of every container in the runner pod (the runner, its podman sidecar and the containers podman starts inside it), set as the pod annotation "+blockioPodAnnotation+". The node's containerd turns the class into the containers' cgroup io limits (io.max), e.g. a read-bandwidth cap per disk, from its blockio_config_file. The class must be defined on every node the pool runs on: containerd refuses to create a container whose class it does not know, and also one with any class when blockio is not configured, unless the node sets ignore_blockio_not_enabled_errors. Default: none, and no annotation.")
+	an.Describe(&a.SwapPerContainer, "The swap every container of a runner pod gets, a quantity such as 1Gi (0 for none), in place of LimitedSwap's share of its memory request (128Mi of request on 30Gi of RAM and 72Gi of swap is about 305Mi). Set as the pod annotation "+swapPodAnnotation+" in bytes, which the Controller's swapPlugin applies to each container's cgroup memory.swap.max: the runner, its podman sidecar, and so the containers podman starts below the sidecar's cgroup. Needs the swapPlugin on the nodes; without it, the pods get the kubelet's swap. Default: none, and no annotation.")
 	an.Describe(&a.TopologySpread, "Spread the pool's runners evenly across nodes, hard. For multi-node clusters.")
 	an.Describe(&a.NodeSelector, "Only nodes with these labels run the pool's runners, e.g. {\"kubernetes.io/hostname\": \"s2\"} for one pool per node, so whatever picks the pool's label (the runner gate) picks the node.")
 	an.Describe(&a.Devices, "Device-plugin resources each runner pod gets, in both the runner and its Docker sidecar (so a pod takes the count twice), e.g. {\"devic.es/fuse\": \"1\"}.")

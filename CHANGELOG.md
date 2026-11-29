@@ -11,6 +11,19 @@
   read stops the deploy. `maxRunners` is still always in the values, since ARC reads a missing one as
   unlimited. Pools without `maxRunnersAgent` are unchanged.
 
+- New `Pool.swapPerContainer` and `Controller.swapPlugin`: a fixed amount of swap for every container
+  of a pool's runner pods, e.g. `1Gi`, in place of LimitedSwap's share of its memory request (about
+  305Mi for a 128Mi request on a node with 30.2Gi of RAM and 72Gi of swap). The pool sets the pod
+  annotation `runners.antimatter.studios/swap-per-container` to the size in bytes. The Controller's
+  `swapPlugin`, `{image}` pinned by digest, runs `nri-runner-swap` as a DaemonSet in its namespace:
+  a containerd NRI plugin that connects to `/var/run/nri/nri.sock`, so it needs no containerd
+  restart, and sets the unified cgroup resource `memory.swap.max` of each annotated container on
+  create, on update (an in-place resize) and, for containers that already run, when it connects.
+  Containers of other pods keep the kubelet's swap, and a node without the plugin starts containers
+  with the kubelet's swap. The image is built and pushed to
+  `ghcr.io/antimatter-studios/nri-runner-swap` by the new `nri-runner-swap-image` workflow. Off
+  unless set: a pool without `swapPerContainer` renders the same template as before.
+
 - The podman sidecar's containers may call `io_pgetevents` and `io_pgetevents_time64`. podman
   6.1.3's default seccomp profile refuses both with EPERM, where Docker's default profile allows
   them, and Debian 13's libaio (libaio1t64 0.3.113-8) makes `io_getevents` with no timeout the

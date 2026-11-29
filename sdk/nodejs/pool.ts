@@ -84,6 +84,7 @@ export class Pool extends pulumi.ComponentResource {
             resourceInputs["scaleSetName"] = args?.scaleSetName;
             resourceInputs["slots"] = args?.slots;
             resourceInputs["supplementalGroups"] = args?.supplementalGroups;
+            resourceInputs["swapPerContainer"] = args?.swapPerContainer;
             resourceInputs["token"] = args?.token ? pulumi.secret(args.token) : undefined;
             resourceInputs["topologySpread"] = args?.topologySpread;
             resourceInputs["workVolumeSize"] = args?.workVolumeSize;
@@ -139,7 +140,7 @@ export interface PoolArgs {
      */
     dockerMemoryLimit?: string;
     /**
-     * The Docker sidecar's memory request. Default 128Mi. Docker builds and job services run here, so with LimitedSwap this request is also what sizes the sidecar's swap.
+     * The Docker sidecar's memory request. Default 128Mi. Docker builds and job services run here, so with LimitedSwap this request is also what sizes the sidecar's swap, unless swapPerContainer is set.
      */
     dockerMemoryRequest?: string;
     dockerStorageLimit?: string;
@@ -231,6 +232,10 @@ export interface PoolArgs {
      * Groups the runner pod's processes join.
      */
     supplementalGroups?: number[];
+    /**
+     * The swap every container of a runner pod gets, a quantity such as 1Gi (0 for none), in place of LimitedSwap's share of its memory request (128Mi of request on 30Gi of RAM and 72Gi of swap is about 305Mi). Set as the pod annotation runners.antimatter.studios/swap-per-container in bytes, which the Controller's swapPlugin applies to each container's cgroup memory.swap.max: the runner, its podman sidecar, and so the containers podman starts below the sidecar's cgroup. Needs the swapPlugin on the nodes; without it, the pods get the kubelet's swap. Default: none, and no annotation.
+     */
+    swapPerContainer?: string;
     /**
      * Alternative fine-grained PAT for ARC and the optional runner group. Set exactly one of app or token. For ARC, grant Self-hosted runners read and write, and repository Administration read.
      */

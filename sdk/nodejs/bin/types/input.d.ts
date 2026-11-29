@@ -354,4 +354,20 @@ export interface RunnerGroupArgs {
     name: string;
     visibility?: string;
 }
+export interface SwapPluginArgs {
+    /**
+     * The plugin image, pinned by digest: ghcr.io/antimatter-studios/nri-runner-swap:<commit>@sha256:<digest>, which this repository's nri-runner-swap-image workflow publishes from provider/cmd/nri-runner-swap.
+     */
+    image: string;
+    /**
+     * Only nodes with these labels run the plugin. Default: every node. Each node needs containerd with NRI enabled (the socket /var/run/nri/nri.sock); on one without it the plugin's pod does not start.
+     */
+    nodeSelector?: {
+        [key: string]: string;
+    };
+    /**
+     * The plugin pods' PriorityClass. Default system-node-critical, so memory pressure, when swap matters, does not evict it first.
+     */
+    priorityClassName?: string;
+}
 //# sourceMappingURL=input.d.ts.map
