@@ -2,6 +2,7 @@ package githubrunners
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -49,10 +50,13 @@ mount_program = ""
 // podmanContainersConf: no cgroups, because a user namespace cannot create them (the sidecar's own
 // limits bound everything), and private namespaces per container, as Docker gives. The podman image
 // defaults every namespace to "host", and then `docker run --hostname` fails ("cannot set hostname
-// when running in the host UTS namespace") and containers share the pod's network.
+// when running in the host UTS namespace") and containers share the pod's network. Containers get
+// podmanSeccompProfile rather than the image's seccomp.json (podmanSeccompScript).
 const podmanContainersConf = `[containers]
 # A user namespace cannot create cgroups; the sidecar's own limits bound everything.
 cgroups = "disabled"
+# podman's own profile with io_pgetevents allowed, written when the sidecar starts.
+seccomp_profile = "` + podmanSeccompProfile + `"
 netns = "bridge"
 utsns = "private"
 ipcns = "private"
@@ -100,6 +104,58 @@ for top in sys.argv[1:]:
         except OSError:
             pass  # none set, or a filesystem without ACLs
 `
+
+// podmanDefaultSeccomp is the seccomp profile the podman image gives every container.
+const podmanDefaultSeccomp = "/usr/share/containers/seccomp.json"
+
+// podmanSeccompProfile is the profile the sidecar writes at start and containers.conf names. It is in
+// the sidecar's own filesystem, because the ConfigMap is read-only and the profile is made from the
+// image's, so it follows the image when the podman pin moves.
+const podmanSeccompProfile = "/run/arc-podman/seccomp.json"
+
+// podmanSeccompScript writes podman's default profile with io_pgetevents and io_pgetevents_time64
+// allowed, and nothing else changed. podman 6.1.3's profile (containers-common) refuses both with
+// EPERM, where Docker's default profile allows them. Debian 13's libaio (libaio1t64 0.3.113-8) makes
+// io_getevents with no timeout the io_pgetevents syscall, so libaio users in a job's container
+// failed: bcachefs-tools' `bcachefs format` died with "io_getevents() error: Operation not
+// permitted" (rust-fs-bcachefs run 46193715463 and #745). The calls only wait on an AIO context the
+// process made with io_setup, which the profile already allows.
+//
+// podman refuses to start any container when the named profile is missing, so if the change fails
+// for any reason the sidecar copies the default profile unchanged instead (podmanSeccompStep).
+const podmanSeccompScript = `#!/usr/bin/env python3
+import json
+import os
+import sys
+
+ALLOW = ["io_pgetevents", "io_pgetevents_time64"]
+
+src, dst = sys.argv[1], sys.argv[2]
+with open(src) as f:
+    profile = json.load(f)
+rules = []
+for rule in profile["syscalls"]:
+    if rule.get("action") != "SCMP_ACT_ALLOW":
+        rule["names"] = [n for n in rule["names"] if n not in ALLOW]
+        if not rule["names"]:
+            continue
+    rules.append(rule)
+rules.append({"names": ALLOW, "action": "SCMP_ACT_ALLOW"})
+profile["syscalls"] = rules
+os.makedirs(os.path.dirname(dst), exist_ok=True)
+with open(dst + ".tmp", "w") as f:
+    json.dump(profile, f, indent=1)
+os.rename(dst + ".tmp", dst)
+`
+
+// podmanSeccompStep is the sidecar's shell step that writes podmanSeccompProfile, ahead of podman.
+// When the script fails, the default profile goes there unchanged, because podman starts no
+// container at all when the profile containers.conf names is missing.
+func podmanSeccompStep() string {
+	return podmanConfigDir + "/seccomp-allow-pgetevents " + podmanDefaultSeccomp + " " + podmanSeccompProfile +
+		" || { echo 'seccomp-allow-pgetevents failed: containers get the default profile, without io_pgetevents' >&2; " +
+		"mkdir -p " + path.Dir(podmanSeccompProfile) + " && cp " + podmanDefaultSeccomp + " " + podmanSeccompProfile + "; }; "
+}
 
 // rejectForksHook refuses every job started by a pull request from a fork, before its first step.
 // The runner runs it, so nothing in the pull request can skip it; a non-zero exit fails the job.
@@ -235,7 +291,7 @@ func poolHookSteps(a PoolArgs) hookSteps {
 }
 
 func podmanFiles(mirror *PoolRegistryMirror, clusterDomain string) map[string]string {
-	files := map[string]string{"storage.conf": podmanStorageConf, "containers.conf": podmanContainersConf, "crun": crunWrapper, "strip-default-acls": stripDefaultACLsScript}
+	files := map[string]string{"storage.conf": podmanStorageConf, "containers.conf": podmanContainersConf, "crun": crunWrapper, "strip-default-acls": stripDefaultACLsScript, "seccomp-allow-pgetevents": podmanSeccompScript}
 	if mirror != nil {
 		// checkPool has refused a pool whose upstreams are not registry hosts.
 		if conf, err := registryMirrorConf(*mirror, clusterDomain); err == nil {
@@ -387,10 +443,12 @@ func podTemplate(a PoolArgs) map[string]any {
 		// catatonit reaps the DNS server and other daemons podman leaves behind. podman schedules
 		// health checks with systemd timers, and there is no systemd here, so without the loop a
 		// services: container stays "starting" and the job never starts. Before podman: its storage
-		// and the volumes jobs bind-mount lose any inherited default ACL (stripDefaultACLsScript).
+		// and the volumes jobs bind-mount lose any inherited default ACL (stripDefaultACLsScript), and
+		// the containers' seccomp profile is written (podmanSeccompScript).
 		"command": []any{"/usr/libexec/podman/catatonit", "--", "sh", "-c",
 			podmanConfigDir + "/strip-default-acls /var/lib/containers /home/runner/_work /tmp" +
 				" || echo 'strip-default-acls failed: files in containers may ignore their umask' >&2; " +
+				podmanSeccompStep() +
 				"(until [ -S " + dockerSocketDir + "/docker.sock ]; do sleep 0.2; done; chmod 666 " + dockerSocketDir + "/docker.sock) & " +
 				"(while sleep 2; do for c in $(podman ps -q --filter health=starting --filter health=unhealthy --filter health=healthy); do podman healthcheck run \"$c\" >/dev/null 2>&1; done; done) & " +
 				"exec podman system service --time=0 unix://" + dockerSocketDir + "/docker.sock"},

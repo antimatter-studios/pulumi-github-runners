@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The podman sidecar's containers may call `io_pgetevents` and `io_pgetevents_time64`. podman
+  6.1.3's default seccomp profile refuses both with EPERM, where Docker's default profile allows
+  them, and Debian 13's libaio (libaio1t64 0.3.113-8) makes `io_getevents` with no timeout the
+  `io_pgetevents` syscall. So libaio users in a job's container failed: `bcachefs format` in
+  rust-fs-bcachefs's kernel-oracle build died with `io_getevents() error: Operation not permitted`
+  (run 46193715463, attempt 2; issue #745). Before podman starts, the sidecar writes the image's
+  own `/usr/share/containers/seccomp.json` to `/run/arc-podman/seccomp.json` with those two calls
+  allowed and every other rule as it was, and `containers.conf` names it as `seccomp_profile`. If the
+  script fails, the default profile is copied there unchanged, because podman starts no container
+  when the named profile is missing. Tested on the Ryzen (k3s v1.36.3, podman 6.1.3, kernel
+  6.12.118): in a scratch runner pod, `docker run debian:trixie` with `bcachefs format` exited 1
+  with that error before the change and 0 after it, and `io_uring_setup` stays refused (ENOSYS).
+
 - New `Pool.blockioClass`: a containerd blockio class for every container in the runner pod, set as
   the pod annotation `blockio.resources.beta.kubernetes.io/pod`. The node's containerd turns the
   class into each container's cgroup `io.max` from the classes in its `blockio_config_file`, so a pool
