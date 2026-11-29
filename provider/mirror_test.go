@@ -89,11 +89,6 @@ func TestAPoolWithoutAMirrorPullsFromTheRegistries(t *testing.T) {
 			t.Fatal("drop-in mounted without a mirror")
 		}
 	}
-	a := withApp(basePool())
-	a.NetworkPolicy = &PoolNetworkPolicy{}
-	if len(poolNetworkPolicy(a).Allow) != 0 {
-		t.Fatal("mirror exception without a mirror")
-	}
 }
 
 func TestCheckPoolRefusesABadMirrorUpstream(t *testing.T) {
@@ -116,7 +111,7 @@ func TestThePoolsNetworkPolicyLetsRunnersReachTheMirror(t *testing.T) {
 	if len(a.NetworkPolicy.Allow) != 1 {
 		t.Fatal("poolNetworkPolicy changed the pool's own allow list")
 	}
-	if len(n.Allow) != 2 {
+	if len(n.Allow) != 4 {
 		t.Fatalf("allow %+v", n.Allow)
 	}
 	rule := get(t, networkPolicySpec(n), "egress", 3).(map[string]any)

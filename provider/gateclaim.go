@@ -71,33 +71,44 @@ func checkGateClaim(c PoolGateClaim) error {
 }
 
 // poolNetworkPolicy is the pool's network policy, letting its runners reach the agent in
-// gateClaim.agentNamespace unless the policy names a namespace itself, and the registry mirror, the
-// crates mirror and the actions cache when the pool uses them, whose addresses are private. Only for a pool with one.
+// gateClaim.agentNamespace unless the policy names a namespace itself, and the Controller's registry
+// mirror, crates mirror and actions cache, whose addresses are private. Only for a pool with one.
+//
+// The caches are allowed whether or not the pool uses them, in the namespace the pool names or else
+// the Controller's default. A job picks a cache when it starts, so a pool that stops using one must
+// not cut off the jobs already running with it: turning the crates mirror off once failed a running
+// job with "Could not connect to server". Each rule reaches only the cache's own pods and ports.
 func poolNetworkPolicy(a PoolArgs) PoolNetworkPolicy {
 	n := *a.NetworkPolicy
 	if !givenString(n.GateAgentNamespace) && a.GateClaim != nil {
 		n.GateAgentNamespace = a.GateClaim.AgentNamespace
 	}
+	registryNS, cratesNS, actionsNS := "arc-systems", "arc-systems", "arc-systems"
 	if a.RegistryMirror != nil {
-		n.Allow = append(append([]NetworkAllow{}, n.Allow...), NetworkAllow{
-			NamespaceLabels: map[string]string{"kubernetes.io/metadata.name": poolMirrorNamespace(*a.RegistryMirror)},
-			// Every port: one per upstream, which only the Controller's list decides.
-			PodLabels: map[string]string{"app": registryMirrorName},
-		})
+		registryNS = poolMirrorNamespace(*a.RegistryMirror)
 	}
 	if a.CratesMirror != nil {
-		n.Allow = append(append([]NetworkAllow{}, n.Allow...), NetworkAllow{
-			NamespaceLabels: map[string]string{"kubernetes.io/metadata.name": poolCratesMirrorNamespace(*a.CratesMirror)},
-			PodLabels:       map[string]string{"app": cratesMirrorName},
-			Ports:           []int{cratesMirrorPort},
-		})
+		cratesNS = poolCratesMirrorNamespace(*a.CratesMirror)
 	}
 	if a.ActionsCache != nil {
-		n.Allow = append(append([]NetworkAllow{}, n.Allow...), NetworkAllow{
-			NamespaceLabels: map[string]string{"kubernetes.io/metadata.name": poolActionsCacheNamespace(*a.ActionsCache)},
+		actionsNS = poolActionsCacheNamespace(*a.ActionsCache)
+	}
+	n.Allow = append(append([]NetworkAllow{}, n.Allow...),
+		NetworkAllow{
+			NamespaceLabels: map[string]string{"kubernetes.io/metadata.name": registryNS},
+			// Every port: one per upstream, which only the Controller's list decides.
+			PodLabels: map[string]string{"app": registryMirrorName},
+		},
+		NetworkAllow{
+			NamespaceLabels: map[string]string{"kubernetes.io/metadata.name": cratesNS},
+			PodLabels:       map[string]string{"app": cratesMirrorName},
+			Ports:           []int{cratesMirrorPort},
+		},
+		NetworkAllow{
+			NamespaceLabels: map[string]string{"kubernetes.io/metadata.name": actionsNS},
 			PodLabels:       map[string]string{"app": actionsCacheName},
 			Ports:           []int{actionsCachePort},
-		})
-	}
+		},
+	)
 	return n
 }

@@ -15,6 +15,15 @@
   6.12.118): in a scratch runner pod, `docker run debian:trixie` with `bcachefs format` exited 1
   with that error before the change and 0 after it, and `io_uring_setup` stays refused (ENOSYS).
 
+- A pool's NetworkPolicy now always lets its runners reach the Controller's registry mirror, crates
+  mirror and actions cache, each on its own pods and ports, whether or not the pool sets
+  `registryMirror`, `cratesMirror` or `actionsCache`. The rules use the namespace the pool names, or
+  `arc-systems`. A job picks the caches when it starts, and before this, turning a cache off for a
+  pool removed its egress rule at once: when the crates mirror was turned off, a job already running
+  with it failed with `Could not connect to server` (captainsalvage #426). Turning a cache off now
+  stops new jobs from using it, and lets running jobs finish. A pool without a `networkPolicy` is
+  unaffected.
+
 - New `Pool.blockioClass`: a containerd blockio class for every container in the runner pod, set as
   the pod annotation `blockio.resources.beta.kubernetes.io/pod`. The node's containerd turns the
   class into each container's cgroup `io.max` from the classes in its `blockio_config_file`, so a pool
