@@ -722,8 +722,9 @@ func intOr(v *int, d int) int {
 var (
 	poolIDPattern    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$`)
 	configURLPattern = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?$`)
-	// <machine>-<os>-<arch>, e.g. ryzen-linux-x64.
-	scaleSetPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*-(?:linux|windows|macos)-(?:x64|arm64)$`)
+	// <machine>-<os>-<arch>, e.g. ryzen-linux-x64, optionally with the role -merge: a pool for merge_group
+	// jobs beside the shared one, which the runner-gate serves first (ryzen-linux-x64-merge).
+	scaleSetPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*-(?:linux|windows|macos)-(?:x64|arm64)(?:-merge)?$`)
 )
 
 // checkPool refuses a pool that cannot work, before anything is created.
@@ -735,7 +736,7 @@ func checkPool(a PoolArgs) error {
 		return fmt.Errorf("pool %s: configUrl %q must be a GitHub organisation or repository URL", a.ID, a.ConfigURL)
 	}
 	if !scaleSetPattern.MatchString(a.ScaleSetName) {
-		return fmt.Errorf("pool %s: scaleSetName %q must be <machine>-<os>-<arch>, e.g. ryzen-linux-x64", a.ID, a.ScaleSetName)
+		return fmt.Errorf("pool %s: scaleSetName %q must be <machine>-<os>-<arch>, e.g. ryzen-linux-x64, or that with -merge", a.ID, a.ScaleSetName)
 	}
 	if err := checkClusterDomain(a.ClusterDomain); err != nil {
 		return fmt.Errorf("pool %s: %w", a.ID, err)
