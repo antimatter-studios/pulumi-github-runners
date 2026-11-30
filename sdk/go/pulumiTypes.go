@@ -1813,6 +1813,162 @@ func (o GiteaContainerResourcesPtrOutput) MemoryRequest() pulumi.StringPtrOutput
 	}).(pulumi.StringPtrOutput)
 }
 
+type GiteaNetworkPolicy struct {
+	// Exceptions: pods matching the selectors, on these TCP ports, e.g. an in-cluster Gitea Service's pods.
+	Allow []NetworkAllow `pulumi:"allow"`
+	// Refuse the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16): the LAN, the cluster's pod and service networks, carrier-grade NAT and link-local. Default true. A Gitea instance reached at a private address then needs an allow entry for its pods, or blockPrivate false.
+	BlockPrivate *bool `pulumi:"blockPrivate"`
+}
+
+// GiteaNetworkPolicyInput is an input type that accepts GiteaNetworkPolicyArgs and GiteaNetworkPolicyOutput values.
+// You can construct a concrete instance of `GiteaNetworkPolicyInput` via:
+//
+//	GiteaNetworkPolicyArgs{...}
+type GiteaNetworkPolicyInput interface {
+	pulumi.Input
+
+	ToGiteaNetworkPolicyOutput() GiteaNetworkPolicyOutput
+	ToGiteaNetworkPolicyOutputWithContext(context.Context) GiteaNetworkPolicyOutput
+}
+
+type GiteaNetworkPolicyArgs struct {
+	// Exceptions: pods matching the selectors, on these TCP ports, e.g. an in-cluster Gitea Service's pods.
+	Allow []NetworkAllowArgs `pulumi:"allow"`
+	// Refuse the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16): the LAN, the cluster's pod and service networks, carrier-grade NAT and link-local. Default true. A Gitea instance reached at a private address then needs an allow entry for its pods, or blockPrivate false.
+	BlockPrivate *bool `pulumi:"blockPrivate"`
+}
+
+func (GiteaNetworkPolicyArgs) ElementType() reflect.Type {
+	return reflect.TypeOf((*GiteaNetworkPolicy)(nil)).Elem()
+}
+
+func (i GiteaNetworkPolicyArgs) ToGiteaNetworkPolicyOutput() GiteaNetworkPolicyOutput {
+	return i.ToGiteaNetworkPolicyOutputWithContext(context.Background())
+}
+
+func (i GiteaNetworkPolicyArgs) ToGiteaNetworkPolicyOutputWithContext(ctx context.Context) GiteaNetworkPolicyOutput {
+	return pulumi.ToOutputWithContext(ctx, i).(GiteaNetworkPolicyOutput)
+}
+
+func (i GiteaNetworkPolicyArgs) ToGiteaNetworkPolicyPtrOutput() GiteaNetworkPolicyPtrOutput {
+	return i.ToGiteaNetworkPolicyPtrOutputWithContext(context.Background())
+}
+
+func (i GiteaNetworkPolicyArgs) ToGiteaNetworkPolicyPtrOutputWithContext(ctx context.Context) GiteaNetworkPolicyPtrOutput {
+	return pulumi.ToOutputWithContext(ctx, i).(GiteaNetworkPolicyOutput).ToGiteaNetworkPolicyPtrOutputWithContext(ctx)
+}
+
+// GiteaNetworkPolicyPtrInput is an input type that accepts GiteaNetworkPolicyArgs, GiteaNetworkPolicyPtr and GiteaNetworkPolicyPtrOutput values.
+// You can construct a concrete instance of `GiteaNetworkPolicyPtrInput` via:
+//
+//	        GiteaNetworkPolicyArgs{...}
+//
+//	or:
+//
+//	        nil
+type GiteaNetworkPolicyPtrInput interface {
+	pulumi.Input
+
+	ToGiteaNetworkPolicyPtrOutput() GiteaNetworkPolicyPtrOutput
+	ToGiteaNetworkPolicyPtrOutputWithContext(context.Context) GiteaNetworkPolicyPtrOutput
+}
+
+type giteaNetworkPolicyPtrType GiteaNetworkPolicyArgs
+
+func GiteaNetworkPolicyPtr(v *GiteaNetworkPolicyArgs) GiteaNetworkPolicyPtrInput {
+	return (*giteaNetworkPolicyPtrType)(v)
+}
+
+func (*giteaNetworkPolicyPtrType) ElementType() reflect.Type {
+	return reflect.TypeOf((**GiteaNetworkPolicy)(nil)).Elem()
+}
+
+func (i *giteaNetworkPolicyPtrType) ToGiteaNetworkPolicyPtrOutput() GiteaNetworkPolicyPtrOutput {
+	return i.ToGiteaNetworkPolicyPtrOutputWithContext(context.Background())
+}
+
+func (i *giteaNetworkPolicyPtrType) ToGiteaNetworkPolicyPtrOutputWithContext(ctx context.Context) GiteaNetworkPolicyPtrOutput {
+	return pulumi.ToOutputWithContext(ctx, i).(GiteaNetworkPolicyPtrOutput)
+}
+
+type GiteaNetworkPolicyOutput struct{ *pulumi.OutputState }
+
+func (GiteaNetworkPolicyOutput) ElementType() reflect.Type {
+	return reflect.TypeOf((*GiteaNetworkPolicy)(nil)).Elem()
+}
+
+func (o GiteaNetworkPolicyOutput) ToGiteaNetworkPolicyOutput() GiteaNetworkPolicyOutput {
+	return o
+}
+
+func (o GiteaNetworkPolicyOutput) ToGiteaNetworkPolicyOutputWithContext(ctx context.Context) GiteaNetworkPolicyOutput {
+	return o
+}
+
+func (o GiteaNetworkPolicyOutput) ToGiteaNetworkPolicyPtrOutput() GiteaNetworkPolicyPtrOutput {
+	return o.ToGiteaNetworkPolicyPtrOutputWithContext(context.Background())
+}
+
+func (o GiteaNetworkPolicyOutput) ToGiteaNetworkPolicyPtrOutputWithContext(ctx context.Context) GiteaNetworkPolicyPtrOutput {
+	return o.ApplyTWithContext(ctx, func(_ context.Context, v GiteaNetworkPolicy) *GiteaNetworkPolicy {
+		return &v
+	}).(GiteaNetworkPolicyPtrOutput)
+}
+
+// Exceptions: pods matching the selectors, on these TCP ports, e.g. an in-cluster Gitea Service's pods.
+func (o GiteaNetworkPolicyOutput) Allow() NetworkAllowArrayOutput {
+	return o.ApplyT(func(v GiteaNetworkPolicy) []NetworkAllow { return v.Allow }).(NetworkAllowArrayOutput)
+}
+
+// Refuse the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16): the LAN, the cluster's pod and service networks, carrier-grade NAT and link-local. Default true. A Gitea instance reached at a private address then needs an allow entry for its pods, or blockPrivate false.
+func (o GiteaNetworkPolicyOutput) BlockPrivate() pulumi.BoolPtrOutput {
+	return o.ApplyT(func(v GiteaNetworkPolicy) *bool { return v.BlockPrivate }).(pulumi.BoolPtrOutput)
+}
+
+type GiteaNetworkPolicyPtrOutput struct{ *pulumi.OutputState }
+
+func (GiteaNetworkPolicyPtrOutput) ElementType() reflect.Type {
+	return reflect.TypeOf((**GiteaNetworkPolicy)(nil)).Elem()
+}
+
+func (o GiteaNetworkPolicyPtrOutput) ToGiteaNetworkPolicyPtrOutput() GiteaNetworkPolicyPtrOutput {
+	return o
+}
+
+func (o GiteaNetworkPolicyPtrOutput) ToGiteaNetworkPolicyPtrOutputWithContext(ctx context.Context) GiteaNetworkPolicyPtrOutput {
+	return o
+}
+
+func (o GiteaNetworkPolicyPtrOutput) Elem() GiteaNetworkPolicyOutput {
+	return o.ApplyT(func(v *GiteaNetworkPolicy) GiteaNetworkPolicy {
+		if v != nil {
+			return *v
+		}
+		var ret GiteaNetworkPolicy
+		return ret
+	}).(GiteaNetworkPolicyOutput)
+}
+
+// Exceptions: pods matching the selectors, on these TCP ports, e.g. an in-cluster Gitea Service's pods.
+func (o GiteaNetworkPolicyPtrOutput) Allow() NetworkAllowArrayOutput {
+	return o.ApplyT(func(v *GiteaNetworkPolicy) []NetworkAllow {
+		if v == nil {
+			return nil
+		}
+		return v.Allow
+	}).(NetworkAllowArrayOutput)
+}
+
+// Refuse the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16): the LAN, the cluster's pod and service networks, carrier-grade NAT and link-local. Default true. A Gitea instance reached at a private address then needs an allow entry for its pods, or blockPrivate false.
+func (o GiteaNetworkPolicyPtrOutput) BlockPrivate() pulumi.BoolPtrOutput {
+	return o.ApplyT(func(v *GiteaNetworkPolicy) *bool {
+		if v == nil {
+			return nil
+		}
+		return v.BlockPrivate
+	}).(pulumi.BoolPtrOutput)
+}
+
 type MetricsSource struct {
 	// Labels of the scraper's namespace. Unset, podLabels select only pods in the controller's namespace.
 	NamespaceLabels map[string]string `pulumi:"namespaceLabels"`
@@ -5131,6 +5287,8 @@ func init() {
 	pulumi.RegisterInputType(reflect.TypeOf((*GitHubAppPtrInput)(nil)).Elem(), GitHubAppArgs{})
 	pulumi.RegisterInputType(reflect.TypeOf((*GiteaContainerResourcesInput)(nil)).Elem(), GiteaContainerResourcesArgs{})
 	pulumi.RegisterInputType(reflect.TypeOf((*GiteaContainerResourcesPtrInput)(nil)).Elem(), GiteaContainerResourcesArgs{})
+	pulumi.RegisterInputType(reflect.TypeOf((*GiteaNetworkPolicyInput)(nil)).Elem(), GiteaNetworkPolicyArgs{})
+	pulumi.RegisterInputType(reflect.TypeOf((*GiteaNetworkPolicyPtrInput)(nil)).Elem(), GiteaNetworkPolicyArgs{})
 	pulumi.RegisterInputType(reflect.TypeOf((*MetricsSourceInput)(nil)).Elem(), MetricsSourceArgs{})
 	pulumi.RegisterInputType(reflect.TypeOf((*MetricsSourceArrayInput)(nil)).Elem(), MetricsSourceArray{})
 	pulumi.RegisterInputType(reflect.TypeOf((*MonitoringAlertsInput)(nil)).Elem(), MonitoringAlertsArgs{})
@@ -5192,6 +5350,8 @@ func init() {
 	pulumi.RegisterOutputType(GitHubAppPtrOutput{})
 	pulumi.RegisterOutputType(GiteaContainerResourcesOutput{})
 	pulumi.RegisterOutputType(GiteaContainerResourcesPtrOutput{})
+	pulumi.RegisterOutputType(GiteaNetworkPolicyOutput{})
+	pulumi.RegisterOutputType(GiteaNetworkPolicyPtrOutput{})
 	pulumi.RegisterOutputType(MetricsSourceOutput{})
 	pulumi.RegisterOutputType(MetricsSourceArrayOutput{})
 	pulumi.RegisterOutputType(MonitoringAlertsOutput{})

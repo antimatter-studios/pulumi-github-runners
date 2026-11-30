@@ -1,6 +1,7 @@
 package pipelinerunners
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -696,5 +697,82 @@ func TestAnInvalidGiteaPoolCreatesNothing(t *testing.T) {
 	}, pulumi.WithMocks("project", "stack", m))
 	if err == nil || !strings.Contains(err.Error(), "scope") || len(m.all) != 0 {
 		t.Fatalf("err %v, %d resources", err, len(m.all))
+	}
+}
+
+// jsonText is v as JSON, for checking what a plain spec names anywhere inside it.
+func jsonText(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestGiteaNetworkPolicySpec(t *testing.T) {
+	spec := giteaNetworkPolicySpec(GiteaNetworkPolicy{})
+	egress := spec["egress"].([]any)
+	if len(egress) != 2 {
+		t.Fatalf("want cluster DNS and the internet only, no gate rule: %v", egress)
+	}
+	if text := jsonText(t, spec); strings.Contains(text, gateAgentName) || strings.Contains(text, defaultGateAgentNamespace) {
+		t.Errorf("a Gitea pool claims nothing from the gate: %s", text)
+	}
+	internet := egress[1].(map[string]any)["to"].([]any)[0].(map[string]any)["ipBlock"].(map[string]any)
+	if internet["cidr"] != "0.0.0.0/0" || len(internet["except"].([]any)) != len(privateRanges) {
+		t.Errorf("internet %v", internet)
+	}
+	if !slices.Equal(spec["policyTypes"].([]any), []any{"Ingress", "Egress"}) || len(spec["ingress"].([]any)) != 0 {
+		t.Errorf("nothing may come in: %v", spec)
+	}
+
+	open := giteaNetworkPolicySpec(GiteaNetworkPolicy{BlockPrivate: bp(false)})
+	if _, ok := open["egress"].([]any)[1].(map[string]any)["to"].([]any)[0].(map[string]any)["ipBlock"].(map[string]any)["except"]; ok {
+		t.Error("blockPrivate false keeps the private ranges open")
+	}
+
+	allowed := giteaNetworkPolicySpec(GiteaNetworkPolicy{Allow: []NetworkAllow{{
+		NamespaceLabels: map[string]string{"kubernetes.io/metadata.name": "gitea"},
+		PodLabels:       map[string]string{"app": "gitea"},
+		Ports:           []int{3000},
+	}}})
+	rule := allowed["egress"].([]any)[2].(map[string]any)
+	port := rule["ports"].([]any)[0].(map[string]any)
+	if text := jsonText(t, rule); !strings.Contains(text, `"kubernetes.io/metadata.name":"gitea"`) || !strings.Contains(text, `"app":"gitea"`) ||
+		port["port"] != 3000 || port["protocol"] != "TCP" {
+		t.Errorf("allow rule %v", rule)
+	}
+}
+
+func TestGiteaRunnerPoolNetworkPolicy(t *testing.T) {
+	if m := runGiteaPool(t, baseGiteaPool()); m.count("kubernetes:networking.k8s.io/v1:NetworkPolicy") != 0 {
+		t.Error("no policy unless asked")
+	}
+
+	a := baseGiteaPool()
+	a.NetworkPolicy = &GiteaNetworkPolicy{}
+	m := runGiteaPool(t, a)
+	policy := m.find(t, "kubernetes:networking.k8s.io/v1:NetworkPolicy", "-egress")
+	meta := obj(policy.inputs["metadata"])
+	if meta["name"].StringValue() != "runners-egress" || meta["namespace"].StringValue() != "gitea-runners-ryzen" {
+		t.Fatalf("metadata %v", meta)
+	}
+	spec := obj(policy.inputs["spec"])
+	if len(spec["egress"].ArrayValue()) != 2 || !strings.Contains(allStrings(resource.NewObjectProperty(spec)), "169.254.0.0/16") {
+		t.Errorf("spec %v", spec)
+	}
+	// The StatefulSet depends on the policy, so the policy is registered first.
+	policyAt, setAt := -1, -1
+	for i, r := range m.all {
+		switch {
+		case r.typ == "kubernetes:networking.k8s.io/v1:NetworkPolicy":
+			policyAt = i
+		case r.typ == "kubernetes:apps/v1:StatefulSet":
+			setAt = i
+		}
+	}
+	if policyAt < 0 || setAt < policyAt {
+		t.Errorf("the policy (%d) must come before the runners (%d)", policyAt, setAt)
 	}
 }

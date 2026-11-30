@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New `GiteaRunnerPool.networkPolicy`: an egress NetworkPolicy, `runners-egress`, in the pool's namespace that keeps
+  runner pods (and the containers jobs start in their podman sidecar) to cluster DNS and the internet, with the
+  private, carrier-grade NAT and link-local ranges refused unless `blockPrivate` is false, plus `allow` exceptions
+  shaped like `GithubRunnerPool.networkPolicy.allow`. Nothing is admitted in. The StatefulSet depends on the policy,
+  so no runner starts without it. There is no gate rule, since Gitea jobs claim nothing from the runner-gate. Off
+  unless set.
+
 - **Changed: a `vm` pool is no longer Guaranteed and can scale with the gate.** Its pod requests a small share, like
   the Linux runners: new `vm.memoryRequest` (default `512Mi`) and `vm.cpuRequest` (default `250m`). Its memory limit
   is the guest's `vm.memoryMiB` plus 1024 MiB, so the guest can use all of it without being killed, and there is

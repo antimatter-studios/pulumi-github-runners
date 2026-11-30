@@ -12,7 +12,7 @@ import (
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 )
 
-// Gitea Actions runners for one repository, organisation or instance: registration Secret, a fixed-size StatefulSet with a persistent registration and image store per runner, and a Docker sidecar (rootless podman, or privileged dind). It creates no ServiceAccount, role or binding, and mounts no API token unless asked.
+// Gitea Actions runners for one repository, organisation or instance: registration Secret, a fixed-size StatefulSet with a persistent registration and image store per runner, and a Docker sidecar (rootless podman, or privileged dind), with an optional egress NetworkPolicy. It creates no ServiceAccount, role or binding, and mounts no API token unless asked.
 type GiteaRunnerPool struct {
 	pulumi.ResourceState
 
@@ -68,6 +68,8 @@ type giteaRunnerPoolArgs struct {
 	InstanceUrl string `pulumi:"instanceUrl"`
 	// The labels workflows name in runs-on. <name>:docker://<image> runs the job in a container of that image in the engine; <name>:host, or a bare <name>, runs its steps in the runner container, which needs image. Default: ubuntu-latest, ubuntu-24.04 and ubuntu-22.04 as containers of Gitea's runner-images.
 	Labels []string `pulumi:"labels"`
+	// Keep runner pods to cluster DNS and the internet, off private addresses: an egress NetworkPolicy in the pool's namespace, made before the runners so no runner starts without it, and admitting nothing in. Containers a job starts in the podman sidecar share the pod's network, so it covers them too. Off unless set.
+	NetworkPolicy *GiteaNetworkPolicy `pulumi:"networkPolicy"`
 	// Node labels the runner pods require.
 	NodeSelector map[string]string `pulumi:"nodeSelector"`
 	// The organisation (scope org), the user (scope user) or the repository's owner (scope repo). Not set for scope instance.
@@ -130,6 +132,8 @@ type GiteaRunnerPoolArgs struct {
 	InstanceUrl string
 	// The labels workflows name in runs-on. <name>:docker://<image> runs the job in a container of that image in the engine; <name>:host, or a bare <name>, runs its steps in the runner container, which needs image. Default: ubuntu-latest, ubuntu-24.04 and ubuntu-22.04 as containers of Gitea's runner-images.
 	Labels []string
+	// Keep runner pods to cluster DNS and the internet, off private addresses: an egress NetworkPolicy in the pool's namespace, made before the runners so no runner starts without it, and admitting nothing in. Containers a job starts in the podman sidecar share the pod's network, so it covers them too. Off unless set.
+	NetworkPolicy *GiteaNetworkPolicyArgs
 	// Node labels the runner pods require.
 	NodeSelector map[string]string
 	// The organisation (scope org), the user (scope user) or the repository's owner (scope repo). Not set for scope instance.

@@ -1,7 +1,7 @@
 import * as pulumi from "@pulumi/pulumi";
 import * as inputs from "./types/input";
 /**
- * Gitea Actions runners for one repository, organisation or instance: registration Secret, a fixed-size StatefulSet with a persistent registration and image store per runner, and a Docker sidecar (rootless podman, or privileged dind). It creates no ServiceAccount, role or binding, and mounts no API token unless asked.
+ * Gitea Actions runners for one repository, organisation or instance: registration Secret, a fixed-size StatefulSet with a persistent registration and image store per runner, and a Docker sidecar (rootless podman, or privileged dind), with an optional egress NetworkPolicy. It creates no ServiceAccount, role or binding, and mounts no API token unless asked.
  */
 export declare class GiteaRunnerPool extends pulumi.ComponentResource {
     /**
@@ -75,6 +75,10 @@ export interface GiteaRunnerPoolArgs {
      * The labels workflows name in runs-on. <name>:docker://<image> runs the job in a container of that image in the engine; <name>:host, or a bare <name>, runs its steps in the runner container, which needs image. Default: ubuntu-latest, ubuntu-24.04 and ubuntu-22.04 as containers of Gitea's runner-images.
      */
     labels?: string[];
+    /**
+     * Keep runner pods to cluster DNS and the internet, off private addresses: an egress NetworkPolicy in the pool's namespace, made before the runners so no runner starts without it, and admitting nothing in. Containers a job starts in the podman sidecar share the pod's network, so it covers them too. Off unless set.
+     */
+    networkPolicy?: inputs.GiteaNetworkPolicyArgs;
     /**
      * Node labels the runner pods require.
      */

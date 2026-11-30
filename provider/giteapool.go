@@ -9,6 +9,7 @@ import (
 	appsv1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/apps/v1"
 	corev1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/core/v1"
 	metav1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/meta/v1"
+	networkingv1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/networking/v1"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 )
 
@@ -22,7 +23,7 @@ type GiteaRunnerPool struct {
 }
 
 func (p *GiteaRunnerPool) Annotate(an infer.Annotator) {
-	an.Describe(p, "Gitea Actions runners for one repository, organisation or instance: registration Secret, a fixed-size StatefulSet with a persistent registration and image store per runner, and a Docker sidecar (rootless podman, or privileged dind). It creates no ServiceAccount, role or binding, and mounts no API token unless asked.")
+	an.Describe(p, "Gitea Actions runners for one repository, organisation or instance: registration Secret, a fixed-size StatefulSet with a persistent registration and image store per runner, and a Docker sidecar (rootless podman, or privileged dind), with an optional egress NetworkPolicy. It creates no ServiceAccount, role or binding, and mounts no API token unless asked.")
 	an.SetToken("index", "GiteaRunnerPool")
 }
 
@@ -70,6 +71,21 @@ func NewGiteaRunnerPool(ctx *pulumi.Context, name string, a GiteaRunnerPoolArgs,
 		return nil, err
 	}
 	deps := []pulumi.Resource{ns, secret, runnerConfig}
+	if a.NetworkPolicy != nil {
+		// Before the StatefulSet, which depends on it, so no runner ever runs without it.
+		spec, err := toNetworkPolicySpec(giteaNetworkPolicySpec(*a.NetworkPolicy), pulumi.String(""))
+		if err != nil {
+			return nil, err
+		}
+		policy, err := networkingv1.NewNetworkPolicy(ctx, name+"-egress", &networkingv1.NetworkPolicyArgs{
+			Metadata: meta("runners-egress"),
+			Spec:     spec,
+		}, child, inNS)
+		if err != nil {
+			return nil, err
+		}
+		deps = append(deps, policy)
+	}
 	checksum := sha256.New()
 	checksum.Write([]byte(config))
 	if giteaEngine(a) == engineRootless {
