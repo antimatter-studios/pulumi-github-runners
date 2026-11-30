@@ -69,11 +69,13 @@ func TestVMPoolHandsTheGuestTheJobEnvironmentAndClaimURL(t *testing.T) {
 	a.Env = pulumi.StringMap{"CARGO_BUILD_JOBS": pulumi.String("4")}
 	a.GateClaim = &PoolGateClaim{AgentNamespace: pulumi.StringPtr("arc-systems")}
 	env := get(t, podTemplate(a), "spec", "containers", 0, "env", 0).(map[string]any)
-	if env["name"] != "FSWTH_GUEST_ENV" {
-		t.Fatalf("env: %v", env)
+	ref, _ := env["valueFrom"].(map[string]any)["secretKeyRef"].(map[string]any)
+	if env["name"] != "FSWTH_GUEST_ENV" || env["value"] != nil || ref["name"] != "vm-guest-env" || ref["key"] != "FSWTH_GUEST_ENV" {
+		t.Fatalf("env: the guest environment comes from the pool's Secret, never the spec: %v", env)
 	}
+	raw, _ := json.Marshal(vmGuestEnvironment(a))
 	var guest map[string]string
-	if err := json.Unmarshal([]byte(env["value"].(string)), &guest); err != nil {
+	if err := json.Unmarshal(raw, &guest); err != nil {
 		t.Fatal(err)
 	}
 	if guest["CARGO_BUILD_JOBS"] != "4" || guest["RUNNER_GATE_URL"] != "http://runner-gate-agent.arc-systems.svc:8080" {
@@ -142,5 +144,23 @@ func TestVMPoolScalesWithTheAgentAndTakesItsRequests(t *testing.T) {
 		if err := checkPool(b); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s: want a refusal naming it, got %v", name, err)
 		}
+	}
+}
+
+func TestVMPoolKeepsTheGuestEnvironmentInASecret(t *testing.T) {
+	a := vmPool()
+	a.Env = pulumi.StringMap{"AWS_SECRET_ACCESS_KEY": pulumi.String("sekrit-value")}
+	m := runPool(t, a)
+	secret := m.find(t, "kubernetes:core/v1:Secret", "-guest-env")
+	if obj(secret.inputs["metadata"])["name"].StringValue() != "vm-guest-env" {
+		t.Fatalf("secret name: %v", secret.inputs["metadata"])
+	}
+	data := secret.inputs["stringData"]
+	if prop := obj(data)["FSWTH_GUEST_ENV"]; !(data.IsSecret() || prop.IsSecret()) || !strings.Contains(allStrings(prop), "sekrit-value") {
+		t.Fatalf("FSWTH_GUEST_ENV must hold the guest environment as a Pulumi secret: %v", data)
+	}
+	release := m.find(t, "kubernetes:helm.sh/v3:Release", "-scale-set")
+	if strings.Contains(allStrings(release.inputs["values"]), "sekrit-value") {
+		t.Fatal("the guest environment must not appear in the scale set's values")
 	}
 }

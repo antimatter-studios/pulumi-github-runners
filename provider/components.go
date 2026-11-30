@@ -388,6 +388,13 @@ func NewPool(ctx *pulumi.Context, name string, a PoolArgs, opts ...pulumi.Resour
 		return nil, err
 	}
 	deps := []pulumi.Resource{ns, secret, hooks, podman}
+	if a.VM != nil {
+		guestEnv, err := newVMGuestEnv(ctx, name, namespace, a, child, inNS, fixedName)
+		if err != nil {
+			return nil, err
+		}
+		deps = append(deps, guestEnv)
+	}
 
 	if a.NetworkPolicy != nil {
 		// The agent's namespace goes into the spec as an Output, so one from a Controller or a
