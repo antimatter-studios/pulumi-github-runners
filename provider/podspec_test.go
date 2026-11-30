@@ -839,3 +839,14 @@ func TestPriorityClassIsOptional(t *testing.T) {
 		t.Fatal("priorityClassName not applied")
 	}
 }
+
+func TestAMergePoolNameIsAccepted(t *testing.T) {
+	for name, ok := range map[string]bool{
+		"ryzen-linux-x64": true, "ryzen-linux-x64-merge": true, "vps-s2-linux-x64": true, "ryzen-windows-x64-merge": true,
+		"ryzen-linux-x64-pr": false, "ryzen-linux": false, "ryzen-linux-x64-merge-merge": false,
+	} {
+		if got := scaleSetPattern.MatchString(name); got != ok {
+			t.Errorf("%s: %t, want %t", name, got, ok)
+		}
+	}
+}
