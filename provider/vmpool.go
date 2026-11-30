@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/pulumi/pulumi-go-provider/infer"
+
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 // PoolVM runs each job in a throwaway copy of a QEMU guest instead of in the runner container: the
@@ -21,21 +23,30 @@ type PoolVM struct {
 	MemoryMiB *int   `pulumi:"memoryMiB,optional"`
 	// Timeout is the job's limit in seconds, after which the launcher stops waiting for the guest.
 	Timeout *int `pulumi:"timeout,optional"`
+	// MemoryRequest and CPURequest are what the scheduler counts: a small share, like the Linux runners'.
+	MemoryRequest *string `pulumi:"memoryRequest,optional"`
+	CPURequest    *string `pulumi:"cpuRequest,optional"`
 }
 
 func (v *PoolVM) Annotate(an infer.Annotator) {
 	an.Describe(&v.Image, "The launcher image, pinned by digest: fs-windows-test-harness's vm-runner (ghcr.io/antimatter-studios/fswth-vm-runner).")
 	an.Describe(&v.BasePath, "The node directory holding the published base, mounted read-only at /base: what `local-vm.py publish-base` writes, e.g. /var/lib/fswth/x64/current. Every node that runs the pool needs it.")
-	an.Describe(&v.CPUs, "The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.")
-	an.Describe(&v.MemoryMiB, "The guest's memory in MiB. The pod requests and is limited to this plus "+fmt.Sprint(vmMemoryOverheadMiB)+" MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.")
+	an.Describe(&v.CPUs, "The guest's virtual CPUs. The pod has no CPU limit, as the Linux runners have none; it requests cpuRequest. Default 4.")
+	an.Describe(&v.MemoryMiB, "The guest's memory in MiB (its -m). The pod's memory limit is this plus "+fmt.Sprint(vmMemoryOverheadMiB)+" MiB for QEMU and the launcher, so the guest can use all of it without being killed; the launcher's balloon gives back what the guest does not use. Default 6144.")
+	an.Describe(&v.MemoryRequest, "The pod's memory request: what the scheduler counts, a small share like the Linux runners'. The guest may grow to memoryMiB above it. Default "+vmDefaultMemoryRequest+".")
+	an.Describe(&v.CPURequest, "The pod's CPU request, its weight when the node's CPU is contended. Default "+vmDefaultCPURequest+".")
 	an.Describe(&v.Timeout, "Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).")
 }
 
 const (
 	vmMemoryOverheadMiB = 1024
-	vmBaseMount         = "/base"
-	vmWorkMount         = "/work"
-	vmGuestEnv          = "FSWTH_GUEST_ENV"
+	// The default requests: small, like the Linux runners', so the pool scales with the node's real use (the gate
+	// and its agent) and not with a reservation per guest.
+	vmDefaultMemoryRequest = "512Mi"
+	vmDefaultCPURequest    = "250m"
+	vmBaseMount            = "/base"
+	vmWorkMount            = "/work"
+	vmGuestEnv             = "FSWTH_GUEST_ENV"
 	// Where the launcher puts the hook directory and the runner, as Git for Windows' bash names them.
 	vmGuestHooksDir     = "/c/fswth-hooks"
 	vmGuestExternalsDir = "/c/actions-runner/externals"
@@ -60,6 +71,19 @@ func checkPoolVM(a PoolArgs) error {
 	if vmCPUs(v) < 1 || vmMemoryMiB(v) < 1024 || vmTimeout(v) < 60 {
 		return fmt.Errorf("vm needs cpus >= 1, memoryMiB >= 1024 and timeout >= 60")
 	}
+	limit := resource.MustParse(fmt.Sprintf("%dMi", vmMemoryMiB(v)+vmMemoryOverheadMiB))
+	for name, q := range map[string]*string{"vm.memoryRequest": v.MemoryRequest, "vm.cpuRequest": v.CPURequest} {
+		if q == nil {
+			continue
+		}
+		parsed, err := resource.ParseQuantity(*q)
+		if err != nil || parsed.Sign() <= 0 {
+			return fmt.Errorf("%s %q must be a positive Kubernetes quantity", name, *q)
+		}
+		if name == "vm.memoryRequest" && parsed.Cmp(limit) > 0 {
+			return fmt.Errorf("vm.memoryRequest %s is more than the pod's limit, memoryMiB + %d MiB", *q, vmMemoryOverheadMiB)
+		}
+	}
 	conflicts := map[string]bool{
 		"image":               a.Image != nil,
 		"podmanImage":         a.PodmanImage != nil,
@@ -75,9 +99,8 @@ func checkPoolVM(a PoolArgs) error {
 		"dockerStorageLimit":  a.DockerStorageLimit != nil,
 		"podResources":        a.PodResources != nil,
 		"swapPerContainer":    a.SwapPerContainer != nil,
-		"maxRunnersAgent":     a.MaxRunnersAgent != nil && a.MaxRunnersAgent.Enabled != nil && *a.MaxRunnersAgent.Enabled,
 	}
-	for _, name := range []string{"image", "podmanImage", "registryMirror", "cratesMirror", "actionsCache", "cpuRequest", "cpuLimit", "memoryRequest", "memoryLimit", "dockerMemoryRequest", "dockerMemoryLimit", "dockerStorageLimit", "podResources", "swapPerContainer", "maxRunnersAgent"} {
+	for _, name := range []string{"image", "podmanImage", "registryMirror", "cratesMirror", "actionsCache", "cpuRequest", "cpuLimit", "memoryRequest", "memoryLimit", "dockerMemoryRequest", "dockerMemoryLimit", "dockerStorageLimit", "podResources", "swapPerContainer"} {
 		if conflicts[name] {
 			return fmt.Errorf("%s does not apply to a vm pool: the job runs in the guest, sized by vm", name)
 		}
@@ -118,20 +141,19 @@ func vmGuestEnvironment(a PoolArgs) map[string]string {
 func vmPodTemplate(a PoolArgs) map[string]any {
 	v := *a.VM
 	guestEnv, _ := json.Marshal(vmGuestEnvironment(a))
-	memory := fmt.Sprintf("%dMi", vmMemoryMiB(v)+vmMemoryOverheadMiB)
 	cpu := fmt.Sprint(vmCPUs(v))
-	// Requests equal limits: a fixed, Guaranteed share, so the guest's memory is never reclaimed
-	// from under it and the node never runs more guests than it can hold.
-	resources := map[string]any{
-		"cpu":               cpu,
-		"memory":            memory,
-		"ephemeral-storage": orDefault(a.EphemeralStorageLimit, "40Gi"),
+	// Small requests and a memory limit that holds the whole guest: the pod is counted by what the scheduler
+	// should reserve (like the Linux runners), may grow to the guest's size without being killed, and the
+	// launcher's balloon gives back what the guest does not use. No CPU limit, as for the Linux runners.
+	storage := orDefault(a.EphemeralStorageLimit, "40Gi")
+	requests := map[string]any{
+		"cpu":               orDefault(v.CPURequest, vmDefaultCPURequest),
+		"memory":            orDefault(v.MemoryRequest, vmDefaultMemoryRequest),
+		"ephemeral-storage": storage,
 	}
-	limits := map[string]any{}
-	requests := map[string]any{}
-	for k, val := range resources {
-		limits[k] = val
-		requests[k] = val
+	limits := map[string]any{
+		"memory":            fmt.Sprintf("%dMi", vmMemoryMiB(v)+vmMemoryOverheadMiB),
+		"ephemeral-storage": storage,
 	}
 	for res, count := range a.Devices {
 		limits[res] = count

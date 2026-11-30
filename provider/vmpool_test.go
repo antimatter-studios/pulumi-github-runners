@@ -21,7 +21,7 @@ func vmPool() PoolArgs {
 	return a
 }
 
-func TestVMPoolIsALauncherWithAFixedGuaranteedShare(t *testing.T) {
+func TestVMPoolIsALauncherWithSmallRequestsAndAGuestSizedLimit(t *testing.T) {
 	tpl := podTemplate(vmPool())
 	containers := get(t, tpl, "spec", "containers").([]any)
 	if len(containers) != 1 {
@@ -33,11 +33,16 @@ func TestVMPoolIsALauncherWithAFixedGuaranteedShare(t *testing.T) {
 	if get(t, tpl, "spec", "containers", 0, "image") != testVMImage {
 		t.Fatal("the launcher image")
 	}
-	for _, kind := range []string{"requests", "limits"} {
-		res := get(t, tpl, "spec", "containers", 0, "resources", kind).(map[string]any)
-		if res["cpu"] != "4" || res["memory"] != "7168Mi" || res["devic.es/kvm"] != "1" {
-			t.Fatalf("%s: want 4 CPUs, 6144+1024 MiB and the KVM device, got %v", kind, res)
-		}
+	req := get(t, tpl, "spec", "containers", 0, "resources", "requests").(map[string]any)
+	if req["cpu"] != "250m" || req["memory"] != "512Mi" || req["devic.es/kvm"] != "1" {
+		t.Fatalf("requests: want the small defaults and the KVM device, got %v", req)
+	}
+	lim := get(t, tpl, "spec", "containers", 0, "resources", "limits").(map[string]any)
+	if lim["memory"] != "7168Mi" || lim["devic.es/kvm"] != "1" {
+		t.Fatalf("limits: want the guest's 6144 MiB + 1024 and the KVM device, got %v", lim)
+	}
+	if _, ok := lim["cpu"]; ok {
+		t.Fatalf("limits: no CPU limit, as for the Linux runners, got %v", lim)
 	}
 	args := get(t, tpl, "spec", "containers", 0, "args").([]any)
 	joined := make([]string, len(args))
@@ -100,9 +105,6 @@ func TestVMPoolRefusesContainerSettings(t *testing.T) {
 		"cratesMirror": func(a *PoolArgs) { a.CratesMirror = &PoolCratesMirror{} },
 		"memoryLimit":  func(a *PoolArgs) { a.MemoryLimit = sp("8Gi") },
 		"image":        func(a *PoolArgs) { a.Image = sp("x") },
-		"maxRunnersAgent": func(a *PoolArgs) {
-			a.MaxRunnersAgent = &PoolMaxRunnersAgent{Enabled: bp(true)}
-		},
 	} {
 		a := vmPool()
 		change(&a)
@@ -117,5 +119,28 @@ func TestVMPoolRefusesContainerSettings(t *testing.T) {
 	}
 	if err := checkPool(vmPool()); err != nil {
 		t.Errorf("a valid vm pool: %v", err)
+	}
+}
+
+func TestVMPoolScalesWithTheAgentAndTakesItsRequests(t *testing.T) {
+	a := vmPool()
+	a.MaxRunnersAgent = &PoolMaxRunnersAgent{Enabled: bp(true)}
+	a.VM.MemoryRequest, a.VM.CPURequest = sp("1Gi"), sp("1")
+	if err := checkPool(a); err != nil {
+		t.Fatalf("a vm pool may let the agent scale it and set its requests: %v", err)
+	}
+	req := get(t, podTemplate(a), "spec", "containers", 0, "resources", "requests").(map[string]any)
+	if req["memory"] != "1Gi" || req["cpu"] != "1" {
+		t.Fatalf("requests: want the pool's own, got %v", req)
+	}
+	for name, change := range map[string]func(*PoolVM){
+		"vm.memoryRequest": func(v *PoolVM) { v.MemoryRequest = sp("8Gi") },
+		"vm.cpuRequest":    func(v *PoolVM) { v.CPURequest = sp("lots") },
+	} {
+		b := vmPool()
+		change(b.VM)
+		if err := checkPool(b); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: want a refusal naming it, got %v", name, err)
+		}
 	}
 }
