@@ -149,6 +149,8 @@ type PoolArgs struct {
 	GateClaim                 *PoolGateClaim       `pulumi:"gateClaim,optional"`
 	ListenerScrapeAnnotations *bool                `pulumi:"listenerScrapeAnnotations,optional"`
 	MaxRunnersAgent           *PoolMaxRunnersAgent `pulumi:"maxRunnersAgent,optional"`
+
+	VM *PoolVM `pulumi:"vm,optional"`
 }
 
 // PoolGateClaim has every job claim its runner-gate reservation before its first step. Exactly one
@@ -246,6 +248,7 @@ func (a *PoolArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.Slots, "Take one of the node's runner slots per runner pod, so runners are placed only where the node's load leaves room. Off unless enabled.")
 	an.Describe(&a.ListenerPriorityClassName, "The PriorityClass of the pool's listener pod, which ARC's controller runs to take the pool's jobs, e.g. a high one so runners cannot starve it. Default: none. The class must exist.")
 	an.Describe(&a.ListenerResources, "The listener container's requests and limits. Default: none.")
+	an.Describe(&a.VM, "Run each job in a throwaway copy of a QEMU guest (Windows on a Linux node) instead of the runner container: the pod becomes a launcher with a fixed, Guaranteed CPU and memory share and no podman sidecar. The fork check and the gate claim run in the guest. Off unless set.")
 	an.Describe(&a.GateClaim, "Claim each job's runner-gate reservation through the cluster's gate agent, after the fork check and before hook.script. A gate that cannot be reached lets the job run; an expired reservation fails it. Off unless set.")
 }
 

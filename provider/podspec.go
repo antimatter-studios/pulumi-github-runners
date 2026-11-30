@@ -368,6 +368,9 @@ func envList(m map[string]string) []any {
 
 // podTemplate is the runner pod: the runner and its podman sidecar.
 func podTemplate(a PoolArgs) map[string]any {
+	if a.VM != nil {
+		return vmPodTemplate(a)
+	}
 	// No CPU or memory limit unless the pool sets one: the owner's decision (2026-11-27) is that
 	// runners use whatever the machine has free, and a job that loses out fails and is rerun, rather
 	// than every job being held to a fixed share. Small requests place the pod and weight it under
@@ -790,6 +793,11 @@ func checkPool(a PoolArgs) error {
 	}
 	if a.ListenerResources != nil && len(a.ListenerResources.values()) == 0 {
 		return fmt.Errorf("pool %s: listenerResources sets no request or limit; leave it out for none", a.ID)
+	}
+	if a.VM != nil {
+		if err := checkPoolVM(a); err != nil {
+			return fmt.Errorf("pool %s: %w", a.ID, err)
+		}
 	}
 	if slot := slotResource(a); slot != "" {
 		// kubernetes.io names are the cluster's own resources (cpu, memory); a slot there would

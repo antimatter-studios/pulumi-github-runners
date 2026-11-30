@@ -319,6 +319,28 @@ export interface PoolSlotsArgs {
      */
     resourceName?: string;
 }
+export interface PoolVMArgs {
+    /**
+     * The node directory holding the published base, mounted read-only at /base: what `local-vm.py publish-base` writes, e.g. /var/lib/fswth/x64/current. Every node that runs the pool needs it.
+     */
+    basePath: string;
+    /**
+     * The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.
+     */
+    cpus?: number;
+    /**
+     * The launcher image, pinned by digest: fs-windows-test-harness's vm-runner (ghcr.io/antimatter-studios/fswth-vm-runner).
+     */
+    image: string;
+    /**
+     * The guest's memory in MiB. The pod requests and is limited to this plus 1024 MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.
+     */
+    memoryMiB?: number;
+    /**
+     * Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).
+     */
+    timeout?: number;
+}
 export interface PrePullArgs {
     /**
      * Images kept on every node, each of which must have `true` on its PATH. Default: the default runner and podman images. List a pool's own image here if it sets one.

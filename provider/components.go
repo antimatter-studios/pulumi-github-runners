@@ -369,6 +369,9 @@ func NewPool(ctx *pulumi.Context, name string, a PoolArgs, opts ...pulumi.Resour
 	if err != nil {
 		return nil, err
 	}
+	if a.VM != nil {
+		files = vmHookFiles(files)
+	}
 	hookData := pulumi.ToStringMap(files)
 	hooks, err := corev1.NewConfigMap(ctx, name+"-hooks", &corev1.ConfigMapArgs{
 		Metadata: &metav1.ObjectMetaArgs{Name: pulumi.String(hooksConfigMap), Namespace: pulumi.String(namespace)},

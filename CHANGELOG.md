@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- New `GithubRunnerPool.vm`: each job runs in a throwaway copy of a QEMU guest instead of the runner
+  container, so a Linux node can run Windows jobs. The pod becomes a launcher
+  (fs-windows-test-harness's `vm-runner` image, pinned by digest) with one container named `runner`
+  and no podman sidecar. It mounts the node's published base (`vm.basePath`, written by `local-vm.py
+  publish-base`) read-only and passes ARC's just-in-time configuration to the guest. It also passes
+  the pool's job-started hooks, rewritten for Git for Windows' bash under `C:\fswth-hooks`, so the
+  fork check and the gate claim run in the guest. The pool's `env`, `hook.env` and claim URL reach
+  every job in the guest too. Requests equal limits: `vm.cpus` (default 4) and `vm.memoryMiB` (default
+  6144) plus 1024 MiB for QEMU, so the pod is Guaranteed. The guest's overlay disk lives in the work
+  volume (default 40Gi). A vm pool refuses the settings that only apply to the runner container or
+  its sidecar, the Linux-only cache hooks, and `maxRunnersAgent`, since a vm pool has a fixed size.
+
 - **Breaking: the package is renamed `pipeline-runners`** (#67). It holds both kinds of CI runner, GitHub's and
   Gitea's. Every token moves from `github-runners:index:<Type>` to `pipeline-runners:index:<Type>`, and the GitHub
   resources get clear names: `Pool` is now `GithubRunnerPool` and `Controller` is now `GithubRunnerController`

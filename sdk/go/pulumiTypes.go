@@ -4132,6 +4132,219 @@ func (o PoolSlotsPtrOutput) ResourceName() pulumi.StringPtrOutput {
 	}).(pulumi.StringPtrOutput)
 }
 
+type PoolVM struct {
+	// The node directory holding the published base, mounted read-only at /base: what `local-vm.py publish-base` writes, e.g. /var/lib/fswth/x64/current. Every node that runs the pool needs it.
+	BasePath string `pulumi:"basePath"`
+	// The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.
+	Cpus *int `pulumi:"cpus"`
+	// The launcher image, pinned by digest: fs-windows-test-harness's vm-runner (ghcr.io/antimatter-studios/fswth-vm-runner).
+	Image string `pulumi:"image"`
+	// The guest's memory in MiB. The pod requests and is limited to this plus 1024 MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.
+	MemoryMiB *int `pulumi:"memoryMiB"`
+	// Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).
+	Timeout *int `pulumi:"timeout"`
+}
+
+// PoolVMInput is an input type that accepts PoolVMArgs and PoolVMOutput values.
+// You can construct a concrete instance of `PoolVMInput` via:
+//
+//	PoolVMArgs{...}
+type PoolVMInput interface {
+	pulumi.Input
+
+	ToPoolVMOutput() PoolVMOutput
+	ToPoolVMOutputWithContext(context.Context) PoolVMOutput
+}
+
+type PoolVMArgs struct {
+	// The node directory holding the published base, mounted read-only at /base: what `local-vm.py publish-base` writes, e.g. /var/lib/fswth/x64/current. Every node that runs the pool needs it.
+	BasePath string `pulumi:"basePath"`
+	// The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.
+	Cpus *int `pulumi:"cpus"`
+	// The launcher image, pinned by digest: fs-windows-test-harness's vm-runner (ghcr.io/antimatter-studios/fswth-vm-runner).
+	Image string `pulumi:"image"`
+	// The guest's memory in MiB. The pod requests and is limited to this plus 1024 MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.
+	MemoryMiB *int `pulumi:"memoryMiB"`
+	// Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).
+	Timeout *int `pulumi:"timeout"`
+}
+
+func (PoolVMArgs) ElementType() reflect.Type {
+	return reflect.TypeOf((*PoolVM)(nil)).Elem()
+}
+
+func (i PoolVMArgs) ToPoolVMOutput() PoolVMOutput {
+	return i.ToPoolVMOutputWithContext(context.Background())
+}
+
+func (i PoolVMArgs) ToPoolVMOutputWithContext(ctx context.Context) PoolVMOutput {
+	return pulumi.ToOutputWithContext(ctx, i).(PoolVMOutput)
+}
+
+func (i PoolVMArgs) ToPoolVMPtrOutput() PoolVMPtrOutput {
+	return i.ToPoolVMPtrOutputWithContext(context.Background())
+}
+
+func (i PoolVMArgs) ToPoolVMPtrOutputWithContext(ctx context.Context) PoolVMPtrOutput {
+	return pulumi.ToOutputWithContext(ctx, i).(PoolVMOutput).ToPoolVMPtrOutputWithContext(ctx)
+}
+
+// PoolVMPtrInput is an input type that accepts PoolVMArgs, PoolVMPtr and PoolVMPtrOutput values.
+// You can construct a concrete instance of `PoolVMPtrInput` via:
+//
+//	        PoolVMArgs{...}
+//
+//	or:
+//
+//	        nil
+type PoolVMPtrInput interface {
+	pulumi.Input
+
+	ToPoolVMPtrOutput() PoolVMPtrOutput
+	ToPoolVMPtrOutputWithContext(context.Context) PoolVMPtrOutput
+}
+
+type poolVMPtrType PoolVMArgs
+
+func PoolVMPtr(v *PoolVMArgs) PoolVMPtrInput {
+	return (*poolVMPtrType)(v)
+}
+
+func (*poolVMPtrType) ElementType() reflect.Type {
+	return reflect.TypeOf((**PoolVM)(nil)).Elem()
+}
+
+func (i *poolVMPtrType) ToPoolVMPtrOutput() PoolVMPtrOutput {
+	return i.ToPoolVMPtrOutputWithContext(context.Background())
+}
+
+func (i *poolVMPtrType) ToPoolVMPtrOutputWithContext(ctx context.Context) PoolVMPtrOutput {
+	return pulumi.ToOutputWithContext(ctx, i).(PoolVMPtrOutput)
+}
+
+type PoolVMOutput struct{ *pulumi.OutputState }
+
+func (PoolVMOutput) ElementType() reflect.Type {
+	return reflect.TypeOf((*PoolVM)(nil)).Elem()
+}
+
+func (o PoolVMOutput) ToPoolVMOutput() PoolVMOutput {
+	return o
+}
+
+func (o PoolVMOutput) ToPoolVMOutputWithContext(ctx context.Context) PoolVMOutput {
+	return o
+}
+
+func (o PoolVMOutput) ToPoolVMPtrOutput() PoolVMPtrOutput {
+	return o.ToPoolVMPtrOutputWithContext(context.Background())
+}
+
+func (o PoolVMOutput) ToPoolVMPtrOutputWithContext(ctx context.Context) PoolVMPtrOutput {
+	return o.ApplyTWithContext(ctx, func(_ context.Context, v PoolVM) *PoolVM {
+		return &v
+	}).(PoolVMPtrOutput)
+}
+
+// The node directory holding the published base, mounted read-only at /base: what `local-vm.py publish-base` writes, e.g. /var/lib/fswth/x64/current. Every node that runs the pool needs it.
+func (o PoolVMOutput) BasePath() pulumi.StringOutput {
+	return o.ApplyT(func(v PoolVM) string { return v.BasePath }).(pulumi.StringOutput)
+}
+
+// The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.
+func (o PoolVMOutput) Cpus() pulumi.IntPtrOutput {
+	return o.ApplyT(func(v PoolVM) *int { return v.Cpus }).(pulumi.IntPtrOutput)
+}
+
+// The launcher image, pinned by digest: fs-windows-test-harness's vm-runner (ghcr.io/antimatter-studios/fswth-vm-runner).
+func (o PoolVMOutput) Image() pulumi.StringOutput {
+	return o.ApplyT(func(v PoolVM) string { return v.Image }).(pulumi.StringOutput)
+}
+
+// The guest's memory in MiB. The pod requests and is limited to this plus 1024 MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.
+func (o PoolVMOutput) MemoryMiB() pulumi.IntPtrOutput {
+	return o.ApplyT(func(v PoolVM) *int { return v.MemoryMiB }).(pulumi.IntPtrOutput)
+}
+
+// Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).
+func (o PoolVMOutput) Timeout() pulumi.IntPtrOutput {
+	return o.ApplyT(func(v PoolVM) *int { return v.Timeout }).(pulumi.IntPtrOutput)
+}
+
+type PoolVMPtrOutput struct{ *pulumi.OutputState }
+
+func (PoolVMPtrOutput) ElementType() reflect.Type {
+	return reflect.TypeOf((**PoolVM)(nil)).Elem()
+}
+
+func (o PoolVMPtrOutput) ToPoolVMPtrOutput() PoolVMPtrOutput {
+	return o
+}
+
+func (o PoolVMPtrOutput) ToPoolVMPtrOutputWithContext(ctx context.Context) PoolVMPtrOutput {
+	return o
+}
+
+func (o PoolVMPtrOutput) Elem() PoolVMOutput {
+	return o.ApplyT(func(v *PoolVM) PoolVM {
+		if v != nil {
+			return *v
+		}
+		var ret PoolVM
+		return ret
+	}).(PoolVMOutput)
+}
+
+// The node directory holding the published base, mounted read-only at /base: what `local-vm.py publish-base` writes, e.g. /var/lib/fswth/x64/current. Every node that runs the pool needs it.
+func (o PoolVMPtrOutput) BasePath() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *PoolVM) *string {
+		if v == nil {
+			return nil
+		}
+		return &v.BasePath
+	}).(pulumi.StringPtrOutput)
+}
+
+// The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.
+func (o PoolVMPtrOutput) Cpus() pulumi.IntPtrOutput {
+	return o.ApplyT(func(v *PoolVM) *int {
+		if v == nil {
+			return nil
+		}
+		return v.Cpus
+	}).(pulumi.IntPtrOutput)
+}
+
+// The launcher image, pinned by digest: fs-windows-test-harness's vm-runner (ghcr.io/antimatter-studios/fswth-vm-runner).
+func (o PoolVMPtrOutput) Image() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *PoolVM) *string {
+		if v == nil {
+			return nil
+		}
+		return &v.Image
+	}).(pulumi.StringPtrOutput)
+}
+
+// The guest's memory in MiB. The pod requests and is limited to this plus 1024 MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.
+func (o PoolVMPtrOutput) MemoryMiB() pulumi.IntPtrOutput {
+	return o.ApplyT(func(v *PoolVM) *int {
+		if v == nil {
+			return nil
+		}
+		return v.MemoryMiB
+	}).(pulumi.IntPtrOutput)
+}
+
+// Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).
+func (o PoolVMPtrOutput) Timeout() pulumi.IntPtrOutput {
+	return o.ApplyT(func(v *PoolVM) *int {
+		if v == nil {
+			return nil
+		}
+		return v.Timeout
+	}).(pulumi.IntPtrOutput)
+}
+
 type PrePull struct {
 	// Images kept on every node, each of which must have `true` on its PATH. Default: the default runner and podman images. List a pool's own image here if it sets one.
 	Images []string `pulumi:"images"`
@@ -4910,6 +5123,8 @@ func init() {
 	pulumi.RegisterInputType(reflect.TypeOf((*PoolRegistryMirrorPtrInput)(nil)).Elem(), PoolRegistryMirrorArgs{})
 	pulumi.RegisterInputType(reflect.TypeOf((*PoolSlotsInput)(nil)).Elem(), PoolSlotsArgs{})
 	pulumi.RegisterInputType(reflect.TypeOf((*PoolSlotsPtrInput)(nil)).Elem(), PoolSlotsArgs{})
+	pulumi.RegisterInputType(reflect.TypeOf((*PoolVMInput)(nil)).Elem(), PoolVMArgs{})
+	pulumi.RegisterInputType(reflect.TypeOf((*PoolVMPtrInput)(nil)).Elem(), PoolVMArgs{})
 	pulumi.RegisterInputType(reflect.TypeOf((*PrePullInput)(nil)).Elem(), PrePullArgs{})
 	pulumi.RegisterInputType(reflect.TypeOf((*PrePullPtrInput)(nil)).Elem(), PrePullArgs{})
 	pulumi.RegisterInputType(reflect.TypeOf((*RegistryMirrorInput)(nil)).Elem(), RegistryMirrorArgs{})
@@ -4969,6 +5184,8 @@ func init() {
 	pulumi.RegisterOutputType(PoolRegistryMirrorPtrOutput{})
 	pulumi.RegisterOutputType(PoolSlotsOutput{})
 	pulumi.RegisterOutputType(PoolSlotsPtrOutput{})
+	pulumi.RegisterOutputType(PoolVMOutput{})
+	pulumi.RegisterOutputType(PoolVMPtrOutput{})
 	pulumi.RegisterOutputType(PrePullOutput{})
 	pulumi.RegisterOutputType(PrePullPtrOutput{})
 	pulumi.RegisterOutputType(RegistryMirrorOutput{})
