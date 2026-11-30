@@ -172,6 +172,10 @@ export interface GithubRunnerPoolArgs {
      * Spread the pool's runners evenly across nodes, hard. For multi-node clusters.
      */
     topologySpread?: boolean;
+    /**
+     * Run each job in a throwaway copy of a QEMU guest (Windows on a Linux node) instead of the runner container: the pod becomes a launcher with a fixed, Guaranteed CPU and memory share and no podman sidecar. The fork check and the gate claim run in the guest. Off unless set.
+     */
+    vm?: inputs.PoolVMArgs;
     workVolumeSize?: string;
 }
 //# sourceMappingURL=githubRunnerPool.d.ts.map
