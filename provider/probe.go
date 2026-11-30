@@ -19,6 +19,7 @@ const (
 	gateProbeName     = "runner-gate-probe"
 	gateProbeLabelKey = "app.kubernetes.io/name"
 	gateProbePort     = 8080
+	probeCgroupMount  = "/host/cgroup"
 )
 
 var (
@@ -26,7 +27,7 @@ var (
 	maxRunnersSettingName = regexp.MustCompile(`^AGENT_MAX_RUNNERS_(STEP|INTERVAL)$`)
 	// Set by the component, from its own inputs.
 	probeReservedSettings = map[string]bool{"PROBE_SLOTS": true, "PROBE_EVICT": true, "PROBE_NAMESPACE": true,
-		"PROBE_SELECTOR": true, "PROBE_PORT": true, "PROBE_ROOT": true}
+		"PROBE_SELECTOR": true, "PROBE_PORT": true, "PROBE_ROOT": true, "PROBE_CGROUP_ROOT": true}
 	// Fixed slot counts. The probe derives its bounds from the node's hardware; the only settings are
 	// how it reacts.
 	probeCountSettings = map[string]bool{"PROBE_FLOOR": true, "PROBE_CEILING": true}
@@ -144,6 +145,8 @@ func gateProbeDaemonSet(a GateAgentArgs, namespace pulumi.StringInput) *appsv1.D
 		&corev1.EnvVarArgs{Name: pulumi.String("LISTENER_NAMESPACE"), Value: stringOr(a.ListenerNamespace, defaultGateAgentNamespace)},
 		&corev1.EnvVarArgs{Name: pulumi.String("PROBE_SLOTS"), Value: pulumi.String(slots)},
 		&corev1.EnvVarArgs{Name: pulumi.String("PROBE_EVICT"), Value: pulumi.String(probeEvict(a))},
+		// The host's cgroups, read-only: what each runner pod used (the gate's job resources).
+		&corev1.EnvVarArgs{Name: pulumi.String("PROBE_CGROUP_ROOT"), Value: pulumi.String(probeCgroupMount)},
 	}
 	if a.Probe != nil {
 		env = append(env, sortedEnv(a.Probe.Settings)...)
@@ -183,7 +186,11 @@ func gateProbeDaemonSet(a GateAgentArgs, namespace pulumi.StringInput) *appsv1.D
 							Capabilities:             &corev1.CapabilitiesArgs{Drop: pulumi.ToStringArray([]string{"ALL"})},
 							SeccompProfile:           &corev1.SeccompProfileArgs{Type: pulumi.String("RuntimeDefault")},
 						},
+						VolumeMounts: corev1.VolumeMountArray{&corev1.VolumeMountArgs{Name: pulumi.String("cgroup"),
+							MountPath: pulumi.String(probeCgroupMount), ReadOnly: pulumi.Bool(true)}},
 					}},
+					Volumes: corev1.VolumeArray{&corev1.VolumeArgs{Name: pulumi.String("cgroup"),
+						HostPath: &corev1.HostPathVolumeSourceArgs{Path: pulumi.String("/sys/fs/cgroup"), Type: pulumi.String("Directory")}}},
 				},
 			},
 		},
