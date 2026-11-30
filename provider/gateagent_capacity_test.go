@@ -158,11 +158,18 @@ func TestTheProbeRunsOnEveryNodeInDryRunWithItsSettings(t *testing.T) {
 	ds := m.find(t, "kubernetes:apps/v1:DaemonSet", "-probe")
 	env := envOf(t, ds, "probe")
 	want := map[string]string{"NODE_NAME": "<from>", "LISTENER_NAMESPACE": "arc-systems", "PROBE_SLOTS": "dry-run",
-		"PROBE_EVICT": "dry-run", "PROBE_PSI_MEMORY_SOME_HIGH": "15", "PROBE_INCREASE_STEP": "2"}
+		"PROBE_EVICT": "dry-run", "PROBE_PSI_MEMORY_SOME_HIGH": "15", "PROBE_INCREASE_STEP": "2", "PROBE_CGROUP_ROOT": "/host/cgroup"}
 	if !reflect.DeepEqual(env, want) {
 		t.Fatalf("probe env %v, want %v", env, want)
 	}
 	spec := obj(obj(obj(ds.inputs["spec"])["template"])["spec"])
+	// the host's cgroups, read-only, for the job resources
+	vols := spec["volumes"].ArrayValue()
+	mounts := obj(spec["containers"].ArrayValue()[0])["volumeMounts"].ArrayValue()
+	if len(vols) != 1 || obj(obj(vols[0])["hostPath"])["path"].StringValue() != "/sys/fs/cgroup" ||
+		len(mounts) != 1 || obj(mounts[0])["mountPath"].StringValue() != "/host/cgroup" || !obj(mounts[0])["readOnly"].BoolValue() {
+		t.Fatalf("cgroup volume %v, mounts %v", vols, mounts)
+	}
 	if tol := spec["tolerations"].ArrayValue(); len(tol) != 1 || obj(tol[0])["operator"].StringValue() != "Exists" {
 		t.Fatalf("tolerations %v", tol)
 	}
