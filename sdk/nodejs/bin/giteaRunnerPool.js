@@ -29,7 +29,7 @@ exports.GiteaRunnerPool = void 0;
 const pulumi = __importStar(require("@pulumi/pulumi"));
 const utilities = __importStar(require("./utilities"));
 /**
- * Gitea Actions runners for one repository, organisation or instance: registration Secret, a fixed-size StatefulSet with a persistent registration and image store per runner, and a Docker sidecar (rootless podman, or privileged dind). It creates no ServiceAccount, role or binding, and mounts no API token unless asked.
+ * Gitea Actions runners for one repository, organisation or instance: registration Secret, a fixed-size StatefulSet with a persistent registration and image store per runner, and a Docker sidecar (rootless podman, or privileged dind), with an optional egress NetworkPolicy. It creates no ServiceAccount, role or binding, and mounts no API token unless asked.
  */
 class GiteaRunnerPool extends pulumi.ComponentResource {
     /** @internal */
@@ -79,6 +79,7 @@ class GiteaRunnerPool extends pulumi.ComponentResource {
             resourceInputs["image"] = args?.image;
             resourceInputs["instanceUrl"] = args?.instanceUrl;
             resourceInputs["labels"] = args?.labels;
+            resourceInputs["networkPolicy"] = args?.networkPolicy;
             resourceInputs["nodeSelector"] = args?.nodeSelector;
             resourceInputs["owner"] = args?.owner;
             resourceInputs["persistentEngineStorage"] = args?.persistentEngineStorage;

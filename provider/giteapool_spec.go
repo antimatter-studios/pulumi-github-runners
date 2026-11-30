@@ -114,6 +114,19 @@ type GiteaRunnerPoolArgs struct {
 
 	AutomountServiceAccountToken *bool   `pulumi:"automountServiceAccountToken,optional"`
 	ServiceAccountName           *string `pulumi:"serviceAccountName,optional"`
+
+	NetworkPolicy *GiteaNetworkPolicy `pulumi:"networkPolicy,optional"`
+}
+
+// GiteaNetworkPolicy keeps Gitea runner pods off private addresses, except where allowed.
+type GiteaNetworkPolicy struct {
+	BlockPrivate *bool          `pulumi:"blockPrivate,optional"`
+	Allow        []NetworkAllow `pulumi:"allow,optional"`
+}
+
+func (p *GiteaNetworkPolicy) Annotate(an infer.Annotator) {
+	an.Describe(&p.BlockPrivate, "Refuse the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16): the LAN, the cluster's pod and service networks, carrier-grade NAT and link-local. Default true. A Gitea instance reached at a private address then needs an allow entry for its pods, or blockPrivate false.")
+	an.Describe(&p.Allow, "Exceptions: pods matching the selectors, on these TCP ports, e.g. an in-cluster Gitea Service's pods.")
 }
 
 // GiteaContainerResources are one container's CPU and memory.
@@ -153,6 +166,7 @@ func (a *GiteaRunnerPoolArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.TopologySpread, "Spread the pool's runners evenly across the nodes they may run on, hard: a runner that would unbalance them stays Pending. Default true.")
 	an.Describe(&a.AutomountServiceAccountToken, "Mount a Kubernetes API token in the runner pods, which every job can then read. Default false. The pool creates no role or binding, so grant the ServiceAccount only what the jobs need.")
 	an.Describe(&a.ServiceAccountName, "An existing ServiceAccount in the pool's namespace for the runner pods. Default: the namespace's default one. The pool creates none.")
+	an.Describe(&a.NetworkPolicy, "Keep runner pods to cluster DNS and the internet, off private addresses: an egress NetworkPolicy in the pool's namespace, made before the runners so no runner starts without it, and admitting nothing in. Containers a job starts in the podman sidecar share the pod's network, so it covers them too. Off unless set.")
 	an.Describe(&a.Env, "Every job's default environment. DOCKER_HOST is the runner's own and is refused.")
 }
 

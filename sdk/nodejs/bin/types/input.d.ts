@@ -152,6 +152,16 @@ export interface GiteaContainerResourcesArgs {
     memoryLimit?: string;
     memoryRequest?: string;
 }
+export interface GiteaNetworkPolicyArgs {
+    /**
+     * Exceptions: pods matching the selectors, on these TCP ports, e.g. an in-cluster Gitea Service's pods.
+     */
+    allow?: inputs.NetworkAllowArgs[];
+    /**
+     * Refuse the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16): the LAN, the cluster's pod and service networks, carrier-grade NAT and link-local. Default true. A Gitea instance reached at a private address then needs an allow entry for its pods, or blockPrivate false.
+     */
+    blockPrivate?: boolean;
+}
 export interface MetricsSourceArgs {
     /**
      * Labels of the scraper's namespace. Unset, podLabels select only pods in the controller's namespace.
