@@ -7,6 +7,9 @@ import (
 	"strings"
 
 	"github.com/pulumi/pulumi-go-provider/infer"
+	corev1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/core/v1"
+	metav1 "github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes/meta/v1"
+	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -138,9 +141,23 @@ func vmGuestEnvironment(a PoolArgs) map[string]string {
 	return env
 }
 
+// vmGuestEnvSecret is the Secret in the pool's namespace that holds the guest environment, as JSON
+// under the key FSWTH_GUEST_ENV; the launcher reads it from its own environment.
+const vmGuestEnvSecret = "vm-guest-env"
+
+// newVMGuestEnv writes the guest environment into vmGuestEnvSecret, as a Pulumi secret. Runner pods
+// read it when they start, so a change reaches the next job without a new pod template.
+func newVMGuestEnv(ctx *pulumi.Context, name, namespace string, a PoolArgs, opts ...pulumi.ResourceOption) (*corev1.Secret, error) {
+	raw, _ := json.Marshal(vmGuestEnvironment(a))
+	return corev1.NewSecret(ctx, name+"-guest-env", &corev1.SecretArgs{
+		Metadata:   &metav1.ObjectMetaArgs{Name: pulumi.String(vmGuestEnvSecret), Namespace: pulumi.String(namespace)},
+		Type:       pulumi.String("Opaque"),
+		StringData: pulumi.StringMap{vmGuestEnv: pulumi.ToSecret(pulumi.String(string(raw))).(pulumi.StringOutput)},
+	}, opts...)
+}
+
 func vmPodTemplate(a PoolArgs) map[string]any {
 	v := *a.VM
-	guestEnv, _ := json.Marshal(vmGuestEnvironment(a))
 	cpu := fmt.Sprint(vmCPUs(v))
 	// Small requests and a memory limit that holds the whole guest: the pod is counted by what the scheduler
 	// should reserve (like the Linux runners), may grow to the guest's size without being killed, and the
@@ -174,7 +191,10 @@ func vmPodTemplate(a PoolArgs) map[string]any {
 			"--hooks", hooksDir,
 			"--env-json", vmGuestEnv,
 		},
-		"env":       envList(map[string]string{vmGuestEnv: string(guestEnv)}),
+		// From the pool's Secret, not the spec: the guest environment carries the pool's env, keys
+		// included, and the scale set's spec is readable by anyone who may read the pool's objects.
+		"env": []any{map[string]any{"name": vmGuestEnv, "valueFrom": map[string]any{
+			"secretKeyRef": map[string]any{"name": vmGuestEnvSecret, "key": vmGuestEnv}}}},
 		"resources": map[string]any{"requests": requests, "limits": limits},
 		"securityContext": map[string]any{
 			"allowPrivilegeEscalation": false,
