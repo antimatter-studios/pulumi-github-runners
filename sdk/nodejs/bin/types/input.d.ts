@@ -325,7 +325,11 @@ export interface PoolVMArgs {
      */
     basePath: string;
     /**
-     * The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.
+     * The pod's CPU request, its weight when the node's CPU is contended. Default 250m.
+     */
+    cpuRequest?: string;
+    /**
+     * The guest's virtual CPUs. The pod has no CPU limit, as the Linux runners have none; it requests cpuRequest. Default 4.
      */
     cpus?: number;
     /**
@@ -333,9 +337,13 @@ export interface PoolVMArgs {
      */
     image: string;
     /**
-     * The guest's memory in MiB. The pod requests and is limited to this plus 1024 MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.
+     * The guest's memory in MiB (its -m). The pod's memory limit is this plus 1024 MiB for QEMU and the launcher, so the guest can use all of it without being killed; the launcher's balloon gives back what the guest does not use. Default 6144.
      */
     memoryMiB?: number;
+    /**
+     * The pod's memory request: what the scheduler counts, a small share like the Linux runners'. The guest may grow to memoryMiB above it. Default 512Mi.
+     */
+    memoryRequest?: string;
     /**
      * Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).
      */

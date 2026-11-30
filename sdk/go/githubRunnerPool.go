@@ -114,7 +114,7 @@ type githubRunnerPoolArgs struct {
 	Token *string `pulumi:"token"`
 	// Spread the pool's runners evenly across nodes, hard. For multi-node clusters.
 	TopologySpread *bool `pulumi:"topologySpread"`
-	// Run each job in a throwaway copy of a QEMU guest (Windows on a Linux node) instead of the runner container: the pod becomes a launcher with a fixed, Guaranteed CPU and memory share and no podman sidecar. The fork check and the gate claim run in the guest. Off unless set.
+	// Run each job in a throwaway copy of a QEMU guest (Windows on a Linux node) instead of the runner container: the pod becomes a launcher with small CPU and memory requests, a memory limit that holds the whole guest, and no podman sidecar. The fork check and the gate claim run in the guest. Off unless set.
 	Vm             *PoolVM `pulumi:"vm"`
 	WorkVolumeSize *string `pulumi:"workVolumeSize"`
 }
@@ -195,7 +195,7 @@ type GithubRunnerPoolArgs struct {
 	Token pulumi.StringPtrInput
 	// Spread the pool's runners evenly across nodes, hard. For multi-node clusters.
 	TopologySpread *bool
-	// Run each job in a throwaway copy of a QEMU guest (Windows on a Linux node) instead of the runner container: the pod becomes a launcher with a fixed, Guaranteed CPU and memory share and no podman sidecar. The fork check and the gate claim run in the guest. Off unless set.
+	// Run each job in a throwaway copy of a QEMU guest (Windows on a Linux node) instead of the runner container: the pod becomes a launcher with small CPU and memory requests, a memory limit that holds the whole guest, and no podman sidecar. The fork check and the gate claim run in the guest. Off unless set.
 	Vm             *PoolVMArgs
 	WorkVolumeSize *string
 }

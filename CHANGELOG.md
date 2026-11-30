@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Changed: a `vm` pool is no longer Guaranteed and can scale with the gate.** Its pod requests a small share, like
+  the Linux runners: new `vm.memoryRequest` (default `512Mi`) and `vm.cpuRequest` (default `250m`). Its memory limit
+  is the guest's `vm.memoryMiB` plus 1024 MiB, so the guest can use all of it without being killed, and there is
+  no CPU limit. The scheduler counts what a guest reserves rather than its whole size, and the launcher's balloon
+  (fs-windows-test-harness's vm-runner) gives back what the guest does not use. `maxRunnersAgent` is now allowed
+  on a vm pool, so the runner-gate agent can scale it with the node's load. A `vm.memoryRequest` above the limit,
+  or a request that is not a positive Kubernetes quantity, is refused.
+
 - New `GithubRunnerPool.vm`: each job runs in a throwaway copy of a QEMU guest instead of the runner
   container, so a Linux node can run Windows jobs. The pod becomes a launcher
   (fs-windows-test-harness's `vm-runner` image, pinned by digest) with one container named `runner`

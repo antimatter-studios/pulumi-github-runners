@@ -4135,12 +4135,16 @@ func (o PoolSlotsPtrOutput) ResourceName() pulumi.StringPtrOutput {
 type PoolVM struct {
 	// The node directory holding the published base, mounted read-only at /base: what `local-vm.py publish-base` writes, e.g. /var/lib/fswth/x64/current. Every node that runs the pool needs it.
 	BasePath string `pulumi:"basePath"`
-	// The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.
+	// The pod's CPU request, its weight when the node's CPU is contended. Default 250m.
+	CpuRequest *string `pulumi:"cpuRequest"`
+	// The guest's virtual CPUs. The pod has no CPU limit, as the Linux runners have none; it requests cpuRequest. Default 4.
 	Cpus *int `pulumi:"cpus"`
 	// The launcher image, pinned by digest: fs-windows-test-harness's vm-runner (ghcr.io/antimatter-studios/fswth-vm-runner).
 	Image string `pulumi:"image"`
-	// The guest's memory in MiB. The pod requests and is limited to this plus 1024 MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.
+	// The guest's memory in MiB (its -m). The pod's memory limit is this plus 1024 MiB for QEMU and the launcher, so the guest can use all of it without being killed; the launcher's balloon gives back what the guest does not use. Default 6144.
 	MemoryMiB *int `pulumi:"memoryMiB"`
+	// The pod's memory request: what the scheduler counts, a small share like the Linux runners'. The guest may grow to memoryMiB above it. Default 512Mi.
+	MemoryRequest *string `pulumi:"memoryRequest"`
 	// Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).
 	Timeout *int `pulumi:"timeout"`
 }
@@ -4159,12 +4163,16 @@ type PoolVMInput interface {
 type PoolVMArgs struct {
 	// The node directory holding the published base, mounted read-only at /base: what `local-vm.py publish-base` writes, e.g. /var/lib/fswth/x64/current. Every node that runs the pool needs it.
 	BasePath string `pulumi:"basePath"`
-	// The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.
+	// The pod's CPU request, its weight when the node's CPU is contended. Default 250m.
+	CpuRequest *string `pulumi:"cpuRequest"`
+	// The guest's virtual CPUs. The pod has no CPU limit, as the Linux runners have none; it requests cpuRequest. Default 4.
 	Cpus *int `pulumi:"cpus"`
 	// The launcher image, pinned by digest: fs-windows-test-harness's vm-runner (ghcr.io/antimatter-studios/fswth-vm-runner).
 	Image string `pulumi:"image"`
-	// The guest's memory in MiB. The pod requests and is limited to this plus 1024 MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.
+	// The guest's memory in MiB (its -m). The pod's memory limit is this plus 1024 MiB for QEMU and the launcher, so the guest can use all of it without being killed; the launcher's balloon gives back what the guest does not use. Default 6144.
 	MemoryMiB *int `pulumi:"memoryMiB"`
+	// The pod's memory request: what the scheduler counts, a small share like the Linux runners'. The guest may grow to memoryMiB above it. Default 512Mi.
+	MemoryRequest *string `pulumi:"memoryRequest"`
 	// Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).
 	Timeout *int `pulumi:"timeout"`
 }
@@ -4251,7 +4259,12 @@ func (o PoolVMOutput) BasePath() pulumi.StringOutput {
 	return o.ApplyT(func(v PoolVM) string { return v.BasePath }).(pulumi.StringOutput)
 }
 
-// The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.
+// The pod's CPU request, its weight when the node's CPU is contended. Default 250m.
+func (o PoolVMOutput) CpuRequest() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v PoolVM) *string { return v.CpuRequest }).(pulumi.StringPtrOutput)
+}
+
+// The guest's virtual CPUs. The pod has no CPU limit, as the Linux runners have none; it requests cpuRequest. Default 4.
 func (o PoolVMOutput) Cpus() pulumi.IntPtrOutput {
 	return o.ApplyT(func(v PoolVM) *int { return v.Cpus }).(pulumi.IntPtrOutput)
 }
@@ -4261,9 +4274,14 @@ func (o PoolVMOutput) Image() pulumi.StringOutput {
 	return o.ApplyT(func(v PoolVM) string { return v.Image }).(pulumi.StringOutput)
 }
 
-// The guest's memory in MiB. The pod requests and is limited to this plus 1024 MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.
+// The guest's memory in MiB (its -m). The pod's memory limit is this plus 1024 MiB for QEMU and the launcher, so the guest can use all of it without being killed; the launcher's balloon gives back what the guest does not use. Default 6144.
 func (o PoolVMOutput) MemoryMiB() pulumi.IntPtrOutput {
 	return o.ApplyT(func(v PoolVM) *int { return v.MemoryMiB }).(pulumi.IntPtrOutput)
+}
+
+// The pod's memory request: what the scheduler counts, a small share like the Linux runners'. The guest may grow to memoryMiB above it. Default 512Mi.
+func (o PoolVMOutput) MemoryRequest() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v PoolVM) *string { return v.MemoryRequest }).(pulumi.StringPtrOutput)
 }
 
 // Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).
@@ -4305,7 +4323,17 @@ func (o PoolVMPtrOutput) BasePath() pulumi.StringPtrOutput {
 	}).(pulumi.StringPtrOutput)
 }
 
-// The guest's virtual CPUs, and the pod's CPU request and limit. Default 4.
+// The pod's CPU request, its weight when the node's CPU is contended. Default 250m.
+func (o PoolVMPtrOutput) CpuRequest() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *PoolVM) *string {
+		if v == nil {
+			return nil
+		}
+		return v.CpuRequest
+	}).(pulumi.StringPtrOutput)
+}
+
+// The guest's virtual CPUs. The pod has no CPU limit, as the Linux runners have none; it requests cpuRequest. Default 4.
 func (o PoolVMPtrOutput) Cpus() pulumi.IntPtrOutput {
 	return o.ApplyT(func(v *PoolVM) *int {
 		if v == nil {
@@ -4325,7 +4353,7 @@ func (o PoolVMPtrOutput) Image() pulumi.StringPtrOutput {
 	}).(pulumi.StringPtrOutput)
 }
 
-// The guest's memory in MiB. The pod requests and is limited to this plus 1024 MiB for QEMU and the launcher, so the pod is Guaranteed and never killed for memory it was promised. Default 6144.
+// The guest's memory in MiB (its -m). The pod's memory limit is this plus 1024 MiB for QEMU and the launcher, so the guest can use all of it without being killed; the launcher's balloon gives back what the guest does not use. Default 6144.
 func (o PoolVMPtrOutput) MemoryMiB() pulumi.IntPtrOutput {
 	return o.ApplyT(func(v *PoolVM) *int {
 		if v == nil {
@@ -4333,6 +4361,16 @@ func (o PoolVMPtrOutput) MemoryMiB() pulumi.IntPtrOutput {
 		}
 		return v.MemoryMiB
 	}).(pulumi.IntPtrOutput)
+}
+
+// The pod's memory request: what the scheduler counts, a small share like the Linux runners'. The guest may grow to memoryMiB above it. Default 512Mi.
+func (o PoolVMPtrOutput) MemoryRequest() pulumi.StringPtrOutput {
+	return o.ApplyT(func(v *PoolVM) *string {
+		if v == nil {
+			return nil
+		}
+		return v.MemoryRequest
+	}).(pulumi.StringPtrOutput)
 }
 
 // Seconds a job may run before the launcher gives up on it. Default 21600 (six hours).
