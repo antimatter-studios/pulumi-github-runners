@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New `GithubRunnerPool.toolLayers`: images mounted read-only into the runner and its podman sidecar at
+  `/opt/tool-layers/<name>` (Kubernetes image volumes, on by default from 1.35), e.g. `{"rust-1.95.0":
+  "ghcr.io/antimatter-studios/tool-layer-rust:…@sha256:…"}`. Before the runner starts, it links what each layer
+  holds into the job's home: `rustup/toolchains/*` into `~/.rustup/toolchains` (with the update hash), `cargo/bin/*`
+  into `~/.cargo/bin`, which goes on `PATH`, and `toolcache/<tool>/<version>` into the runner's tool cache. A
+  pinned `rustup toolchain install` (dtolnay/rust-toolchain, rust-toolchain.toml) then finds the toolchain
+  installed and writes nothing, where it unpacked about 1 GB per job before. Images must be pinned by digest. Off
+  unless set.
+
 - New `GiteaRunnerPool.networkPolicy`: an egress NetworkPolicy, `runners-egress`, in the pool's namespace that keeps
   runner pods (and the containers jobs start in their podman sidecar) to cluster DNS and the internet, with the
   private, carrier-grade NAT and link-local ranges refused unless `blockPrivate` is false, plus `allow` exceptions

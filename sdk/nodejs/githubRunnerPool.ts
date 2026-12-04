@@ -86,6 +86,7 @@ export class GithubRunnerPool extends pulumi.ComponentResource {
             resourceInputs["supplementalGroups"] = args?.supplementalGroups;
             resourceInputs["swapPerContainer"] = args?.swapPerContainer;
             resourceInputs["token"] = args?.token ? pulumi.secret(args.token) : undefined;
+            resourceInputs["toolLayers"] = args?.toolLayers;
             resourceInputs["topologySpread"] = args?.topologySpread;
             resourceInputs["vm"] = args?.vm;
             resourceInputs["workVolumeSize"] = args?.workVolumeSize;
@@ -241,6 +242,10 @@ export interface GithubRunnerPoolArgs {
      * Alternative fine-grained PAT for ARC and the optional runner group. Set exactly one of app or token. For ARC, grant Self-hosted runners read and write, and repository Administration read.
      */
     token?: pulumi.Input<string | undefined>;
+    /**
+     * Images mounted read-only into the runner and its Docker sidecar at /opt/tool-layers/<name>, e.g. {"rust-1.95.0": "ghcr.io/acme/tool-rust@sha256:…"}: a toolchain every job would otherwise download and unpack is read from the node's image store instead (Kubernetes image volumes: the ImageVolume feature gate on every node, containerd 2.1 or later). A name is lower-case letters, digits, '.' and '-'; an image is pinned by digest. Default: none.
+     */
+    toolLayers?: {[key: string]: string};
     /**
      * Spread the pool's runners evenly across nodes, hard. For multi-node clusters.
      */

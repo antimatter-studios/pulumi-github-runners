@@ -2,11 +2,13 @@ package pipelinerunners
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -539,6 +541,11 @@ func TestCheckPool(t *testing.T) {
 		"agent start below minRunners": func(a *PoolArgs) {
 			a.MinRunners, a.MaxRunners, a.MaxRunnersAgent = ip(3), ip(2), &PoolMaxRunnersAgent{Enabled: bp(true)}
 		},
+		"tool layer by tag":         func(a *PoolArgs) { a.ToolLayers = map[string]string{"rust": "rust:1.95.0"} },
+		"tool layer with a capital": func(a *PoolArgs) { a.ToolLayers = map[string]string{"Rust": "rust@sha256:00"} },
+		"tool layers alike but '.'": func(a *PoolArgs) {
+			a.ToolLayers = map[string]string{"rust-1.95": "rust@sha256:00", "rust-1-95": "rust@sha256:00"}
+		},
 		"empty blockio class":        func(a *PoolArgs) { a.BlockioClass = sp("") },
 		"blockio class with a space": func(a *PoolArgs) { a.BlockioClass = sp("runner cap") },
 		"slot without a domain": func(a *PoolArgs) {
@@ -847,6 +854,53 @@ func TestAMergePoolNameIsAccepted(t *testing.T) {
 	} {
 		if got := scaleSetPattern.MatchString(name); got != ok {
 			t.Errorf("%s: %t, want %t", name, got, ok)
+		}
+	}
+}
+
+// A tool layer is an image volume mounted read-only in both containers at the same path, its volume
+// named without the dots a volume name cannot have.
+func TestToolLayersAreImageVolumesInBothContainers(t *testing.T) {
+	a := basePool()
+	a.ToolLayers = map[string]string{"rust-1.95.0": "ghcr.io/acme/tool-rust@sha256:aa", "cargo-tools": "ghcr.io/acme/cargo-tools@sha256:bb"}
+	tpl := podTemplate(a)
+	var found []string
+	for _, v := range get(t, tpl, "spec", "volumes").([]any) {
+		v := v.(map[string]any)
+		if img, ok := v["image"].(map[string]any); ok {
+			found = append(found, v["name"].(string)+"="+img["reference"].(string)+","+img["pullPolicy"].(string))
+		}
+	}
+	want := []string{"tool-cargo-tools=ghcr.io/acme/cargo-tools@sha256:bb,IfNotPresent", "tool-rust-1-95-0=ghcr.io/acme/tool-rust@sha256:aa,IfNotPresent"}
+	if !slices.Equal(found, want) {
+		t.Fatalf("image volumes = %v, want %v", found, want)
+	}
+	for _, name := range []string{"runner", "docker"} {
+		var mounts []string
+		for _, m := range container(t, tpl, name)["volumeMounts"].([]any) {
+			m := m.(map[string]any)
+			if strings.HasPrefix(m["name"].(string), "tool-") {
+				mounts = append(mounts, fmt.Sprintf("%s:%s:%v", m["name"], m["mountPath"], m["readOnly"]))
+			}
+		}
+		if want := []string{"tool-cargo-tools:/opt/tool-layers/cargo-tools:true", "tool-rust-1-95-0:/opt/tool-layers/rust-1.95.0:true"}; !slices.Equal(mounts, want) {
+			t.Fatalf("%s mounts = %v, want %v", name, mounts, want)
+		}
+	}
+	cmd := container(t, tpl, "runner")["command"].([]any)[2].(string)
+	if !strings.Contains(cmd, toolLayerLinkScript+"for i in") {
+		t.Fatalf("the runner does not link its tool layers before it starts: %s", cmd)
+	}
+	if strings.Contains(container(t, podTemplate(basePool()), "runner")["command"].([]any)[2].(string), "tool-layers") {
+		t.Fatal("a pool without tool layers links them")
+	}
+	a.App = AppInput(GitHubAppArgs{AppID: pulumi.String("1"), InstallationID: pulumi.String("2"), PrivateKey: stringInput("k")})
+	if err := checkPool(a); err != nil {
+		t.Fatalf("tool layers refused: %v", err)
+	}
+	for _, v := range get(t, podTemplate(basePool()), "spec", "volumes").([]any) {
+		if _, ok := v.(map[string]any)["image"]; ok {
+			t.Fatal("an image volume without tool layers")
 		}
 	}
 }

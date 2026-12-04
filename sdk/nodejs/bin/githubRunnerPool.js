@@ -103,6 +103,7 @@ class GithubRunnerPool extends pulumi.ComponentResource {
             resourceInputs["supplementalGroups"] = args?.supplementalGroups;
             resourceInputs["swapPerContainer"] = args?.swapPerContainer;
             resourceInputs["token"] = args?.token ? pulumi.secret(args.token) : undefined;
+            resourceInputs["toolLayers"] = args?.toolLayers;
             resourceInputs["topologySpread"] = args?.topologySpread;
             resourceInputs["vm"] = args?.vm;
             resourceInputs["workVolumeSize"] = args?.workVolumeSize;
