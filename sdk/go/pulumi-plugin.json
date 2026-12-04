@@ -1,6 +1,6 @@
 {
   "resource": true,
   "name": "pipeline-runners",
-  "version": "0.0.0-dev",
+  "version": "0.18.0",
   "server": "github://api.github.com/antimatter-studios"
 }
