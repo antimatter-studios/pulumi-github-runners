@@ -632,10 +632,12 @@ const toolLayersDir = "/opt/tool-layers"
 // toolLayerLinkScript links what the tool layers hold into the places the usual setup steps look, so
 // those steps find it installed and write nothing:
 //   - rustup/toolchains/<toolchain> into ~/.rustup/toolchains, with its rustup/update-hashes file:
-//     `rustup toolchain install` (dtolnay/rust-toolchain) then reports it unchanged. A component or
-//     target the layer lacks fails to install (rustup cannot write into the layer), so a layer
-//     holds a pinned version with everything the workflows add; never a channel such as stable,
-//     which rustup would try to update in place.
+//     `rustup toolchain install` (dtolnay/rust-toolchain) then reports it unchanged. A layer holds a
+//     pinned version with the components and targets the workflows add; never a channel such as
+//     stable, which rustup would try to update in place. rustup cannot add to the read-only layer, so
+//     ~/.cargo/bin/rustup is rustupShim: asked for a component or target a linked toolchain lacks, it
+//     first replaces the link with a writable copy of that toolchain, and the job pays the install it
+//     paid before the layers instead of failing.
 //   - cargo/bin/<name> into ~/.cargo/bin, on PATH: rustup, its proxies (cargo, rustc, …) and cargo
 //     tools. The first layer to have a name wins.
 //   - toolcache/<tool>/<version> into the runner's tool cache, with its <arch>.complete marker: the
@@ -645,7 +647,38 @@ const toolLayerLinkScript = `for l in ` + toolLayersDir + `/*/; do ` +
 	`ln -sfn "$t" "$HOME/.rustup/toolchains/"; h="$l"rustup/update-hashes/"${t##*/}"; if [ -f "$h" ]; then cp "$h" "$HOME/.rustup/update-hashes/"; fi; done; ` +
 	`for b in "$l"cargo/bin/*; do [ -e "$b" ] || continue; mkdir -p "$HOME/.cargo/bin"; [ -e "$HOME/.cargo/bin/${b##*/}" ] || ln -s "$b" "$HOME/.cargo/bin/"; done; ` +
 	`for v in "$l"toolcache/*/*; do [ -d "$v" ] || continue; d="${RUNNER_TOOL_CACHE:-/home/runner/_work/_tool}/$(basename "$(dirname "$v")")"; mkdir -p "$d"; ln -sfn "$v" "$d/"; done; ` +
-	`done; export PATH="$HOME/.cargo/bin:$PATH"; `
+	`done; r="$HOME/.cargo/bin/rustup"; if [ -L "$r" ]; then real=$(readlink "$r"); rm "$r"; ` +
+	`sed "s|@REAL@|$real|" > "$r" <<'SHIM'` + "\n" + rustupShim + "SHIM\n" + `chmod 755 "$r"; fi; ` +
+	`export PATH="$HOME/.cargo/bin:$PATH"; `
+
+// rustupShim stands in for rustup when the tool layers link toolchains (toolLayerLinkScript, which
+// writes the real rustup's path for @REAL@). The items a command adds are the operands of `target add`
+// and `component add` and the --target/--component values of any command, comma lists split. For
+// each toolchain that is a link into a tool layer and lacks one of them (not in its
+// lib/rustlib/components, as itself without -preview or as rust-std-<target>), the link is replaced
+// with a copy of the toolchain before rustup runs.
+const rustupShim = `#!/bin/sh
+items= prev= sub= n=0
+case "$1 $2" in "target add"|"component add") sub=1;; esac
+for a in "$@"; do
+  n=$((n+1))
+  case "$prev" in --target|-t|--component|-c) items="$items $(echo "$a" | tr , ' ')";; esac
+  case "$a" in --target=*|--component=*) items="$items $(echo "${a#*=}" | tr , ' ')";; esac
+  if [ -n "$sub" ] && [ "$n" -gt 2 ] && [ "$prev" != --toolchain ]; then case "$a" in -*) ;; *) items="$items $a";; esac; fi
+  prev=$a
+done
+for d in "$HOME"/.rustup/toolchains/*; do
+  [ -n "$items" ] && [ -L "$d" ] || continue
+  src=$(readlink -f "$d"); case "$src" in ` + toolLayersDir + `/*) ;; *) continue;; esac
+  for i in $items; do
+    grep -q -e "^${i%-preview}" -e "^rust-std-$i\$" "$src/lib/rustlib/components" 2>/dev/null && continue
+    echo "rustup: $i is not in the tool layer's ${d##*/}; using a writable copy of it" >&2
+    cp -a "$src" "$d.copy.$$" && rm "$d" && mv "$d.copy.$$" "$d"
+    break
+  done
+done
+exec @REAL@ "$@"
+`
 
 // toolLayerPattern is a tool layer's name: its directory, and with dots made dashes its volume's name.
 var toolLayerPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9.-]{0,50}[a-z0-9])?$`)

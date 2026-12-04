@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `GithubRunnerPool.toolLayers`: `~/.cargo/bin/rustup` is now a small wrapper. Asked for a target or component a
+  linked toolchain lacks (`rustup target add`, `rustup component add`, `--target`/`--component` of any command),
+  it first replaces the link with a writable copy of that toolchain, so the job pays the install it paid before
+  the layers instead of failing on the read-only layer ("Read-only file system", rust-fs-ntfs
+  `cross-build aarch64-apple-darwin`, 2026-12-04).
+
 - New `GithubRunnerPool.toolLayers`: images mounted read-only into the runner and its podman sidecar at
   `/opt/tool-layers/<name>` (Kubernetes image volumes, on by default from 1.35), e.g. `{"rust-1.95.0":
   "ghcr.io/antimatter-studios/tool-layer-rust:…@sha256:…"}`. Before the runner starts, it links what each layer

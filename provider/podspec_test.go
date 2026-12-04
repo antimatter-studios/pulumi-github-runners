@@ -904,3 +904,66 @@ func TestToolLayersAreImageVolumesInBothContainers(t *testing.T) {
 		}
 	}
 }
+
+// The rustup shim leaves a layer's toolchain linked when it has what a command adds, and swaps the link
+// for a writable copy when it lacks a component or target.
+func TestRustupShimCopiesAToolchainOnlyForWhatItLacks(t *testing.T) {
+	dir := t.TempDir()
+	layers, home := filepath.Join(dir, "layers"), filepath.Join(dir, "home")
+	tc := filepath.Join(layers, "rust", "rustup", "toolchains", "1.95.0-x86_64-unknown-linux-gnu")
+	if err := os.MkdirAll(filepath.Join(tc, "lib", "rustlib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	components := "rustc-x86_64-unknown-linux-gnu\nclippy-preview-x86_64-unknown-linux-gnu\nllvm-tools-preview-x86_64-unknown-linux-gnu\nrust-std-wasm32-unknown-unknown\n"
+	if err := os.WriteFile(filepath.Join(tc, "lib", "rustlib", "components"), []byte(components), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(dir, "real-rustup")
+	if err := os.WriteFile(real, []byte("#!/bin/sh\necho \"real $*\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shim := filepath.Join(dir, "rustup")
+	body := strings.ReplaceAll(strings.ReplaceAll(rustupShim, toolLayersDir, layers), "@REAL@", real)
+	if err := os.WriteFile(shim, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, ".rustup", "toolchains", "1.95.0-x86_64-unknown-linux-gnu")
+	for _, c := range []struct {
+		args   []string
+		copied bool
+	}{
+		{[]string{"toolchain", "install", "1.95.0", "--profile", "minimal"}, false},
+		{[]string{"target", "add", "wasm32-unknown-unknown"}, false},
+		{[]string{"component", "add", "clippy", "llvm-tools-preview"}, false},
+		{[]string{"toolchain", "install", "1.95.0", "--target", "wasm32-unknown-unknown", "--component", "clippy,llvm-tools"}, false},
+		{[]string{"toolchain", "install", "1.95.0", "--component", "clippy,rustfmt"}, true},
+		{[]string{"target", "add", "--toolchain", "1.95.0", "aarch64-apple-darwin"}, true},
+		{[]string{"toolchain", "install", "1.95.0", "--target=x86_64-pc-windows-gnullvm"}, true},
+	} {
+		os.RemoveAll(home)
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(tc, link); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("sh", append([]string{shim}, c.args...)...)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "real "+strings.Join(c.args, " ")) {
+			t.Fatalf("%v: %v %s", c.args, err, out)
+		}
+		fi, err := os.Lstat(link)
+		if err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
+		if copied := fi.Mode()&os.ModeSymlink == 0; copied != c.copied {
+			t.Fatalf("%v: copied = %v, want %v (%s)", c.args, copied, c.copied, out)
+		}
+		if c.copied {
+			if _, err := os.Stat(filepath.Join(link, "lib", "rustlib", "components")); err != nil {
+				t.Fatalf("%v: the copy lacks the toolchain: %v", c.args, err)
+			}
+		}
+	}
+}
