@@ -169,6 +169,12 @@ export interface GithubRunnerPoolArgs {
      */
     token?: pulumi.Input<string | undefined>;
     /**
+     * Images mounted read-only into the runner and its Docker sidecar at /opt/tool-layers/<name>, e.g. {"rust-1.95.0": "ghcr.io/acme/tool-rust@sha256:…"}: a toolchain every job would otherwise download and unpack is read from the node's image store instead (Kubernetes image volumes: the ImageVolume feature gate on every node, containerd 2.1 or later). A name is lower-case letters, digits, '.' and '-'; an image is pinned by digest. Default: none.
+     */
+    toolLayers?: {
+        [key: string]: string;
+    };
+    /**
      * Spread the pool's runners evenly across nodes, hard. For multi-node clusters.
      */
     topologySpread?: boolean;

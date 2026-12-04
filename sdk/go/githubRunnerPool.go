@@ -112,6 +112,8 @@ type githubRunnerPoolArgs struct {
 	SwapPerContainer *string `pulumi:"swapPerContainer"`
 	// Alternative fine-grained PAT for ARC and the optional runner group. Set exactly one of app or token. For ARC, grant Self-hosted runners read and write, and repository Administration read.
 	Token *string `pulumi:"token"`
+	// Images mounted read-only into the runner and its Docker sidecar at /opt/tool-layers/<name>, e.g. {"rust-1.95.0": "ghcr.io/acme/tool-rust@sha256:…"}: a toolchain every job would otherwise download and unpack is read from the node's image store instead (Kubernetes image volumes: the ImageVolume feature gate on every node, containerd 2.1 or later). A name is lower-case letters, digits, '.' and '-'; an image is pinned by digest. Default: none.
+	ToolLayers map[string]string `pulumi:"toolLayers"`
 	// Spread the pool's runners evenly across nodes, hard. For multi-node clusters.
 	TopologySpread *bool `pulumi:"topologySpread"`
 	// Run each job in a throwaway copy of a QEMU guest (Windows on a Linux node) instead of the runner container: the pod becomes a launcher with small CPU and memory requests, a memory limit that holds the whole guest, and no podman sidecar. The fork check and the gate claim run in the guest. Off unless set.
@@ -193,6 +195,8 @@ type GithubRunnerPoolArgs struct {
 	SwapPerContainer *string
 	// Alternative fine-grained PAT for ARC and the optional runner group. Set exactly one of app or token. For ARC, grant Self-hosted runners read and write, and repository Administration read.
 	Token pulumi.StringPtrInput
+	// Images mounted read-only into the runner and its Docker sidecar at /opt/tool-layers/<name>, e.g. {"rust-1.95.0": "ghcr.io/acme/tool-rust@sha256:…"}: a toolchain every job would otherwise download and unpack is read from the node's image store instead (Kubernetes image volumes: the ImageVolume feature gate on every node, containerd 2.1 or later). A name is lower-case letters, digits, '.' and '-'; an image is pinned by digest. Default: none.
+	ToolLayers map[string]string
 	// Spread the pool's runners evenly across nodes, hard. For multi-node clusters.
 	TopologySpread *bool
 	// Run each job in a throwaway copy of a QEMU guest (Windows on a Linux node) instead of the runner container: the pod becomes a launcher with small CPU and memory requests, a memory limit that holds the whole guest, and no podman sidecar. The fork check and the gate claim run in the guest. Off unless set.

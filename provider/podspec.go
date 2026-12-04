@@ -2,8 +2,10 @@ package pipelinerunners
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -453,6 +455,11 @@ func podTemplate(a PoolArgs) map[string]any {
 		runnerPatch = runnerPatchCommand()
 	}
 
+	// Tool layers are linked into the runner's home before it starts (toolLayerLinkScript).
+	if len(a.ToolLayers) > 0 {
+		runnerPatch += toolLayerLinkScript
+	}
+
 	runner := map[string]any{
 		"name":  "runner",
 		"image": orDefault(a.Image, DefaultRunnerImage),
@@ -584,6 +591,16 @@ func podTemplate(a PoolArgs) map[string]any {
 	if a.PriorityClassName != nil && *a.PriorityClassName != "" {
 		spec["priorityClassName"] = *a.PriorityClassName
 	}
+	for _, name := range slices.Sorted(maps.Keys(a.ToolLayers)) {
+		volume := toolLayerVolume(name)
+		spec["volumes"] = append(spec["volumes"].([]any), map[string]any{"name": volume,
+			"image": map[string]any{"reference": a.ToolLayers[name], "pullPolicy": "IfNotPresent"}})
+		// The sidecar too, at the same path, so `docker run -v /opt/tool-layers/x:/x` finds it.
+		for _, c := range []map[string]any{runner, docker} {
+			c["volumeMounts"] = append(c["volumeMounts"].([]any),
+				map[string]any{"name": volume, "mountPath": toolLayersDir + "/" + name, "readOnly": true})
+		}
+	}
 	if len(a.SupplementalGroups) > 0 {
 		groups := make([]any, len(a.SupplementalGroups))
 		for i, g := range a.SupplementalGroups {
@@ -607,6 +624,54 @@ func podTemplate(a PoolArgs) map[string]any {
 		t["metadata"] = map[string]any{"annotations": annotations}
 	}
 	return t
+}
+
+// toolLayersDir is where a pool's tool layers are mounted, one directory per layer.
+const toolLayersDir = "/opt/tool-layers"
+
+// toolLayerLinkScript links what the tool layers hold into the places the usual setup steps look, so
+// those steps find it installed and write nothing:
+//   - rustup/toolchains/<toolchain> into ~/.rustup/toolchains, with its rustup/update-hashes file:
+//     `rustup toolchain install` (dtolnay/rust-toolchain) then reports it unchanged. A component or
+//     target the layer lacks fails to install (rustup cannot write into the layer), so a layer
+//     holds a pinned version with everything the workflows add; never a channel such as stable,
+//     which rustup would try to update in place.
+//   - cargo/bin/<name> into ~/.cargo/bin, on PATH: rustup, its proxies (cargo, rustc, …) and cargo
+//     tools. The first layer to have a name wins.
+//   - toolcache/<tool>/<version> into the runner's tool cache, with its <arch>.complete marker: the
+//     actions/setup-* actions then use it.
+const toolLayerLinkScript = `for l in ` + toolLayersDir + `/*/; do ` +
+	`for t in "$l"rustup/toolchains/*; do [ -e "$t" ] || continue; mkdir -p "$HOME/.rustup/toolchains" "$HOME/.rustup/update-hashes"; ` +
+	`ln -sfn "$t" "$HOME/.rustup/toolchains/"; h="$l"rustup/update-hashes/"${t##*/}"; if [ -f "$h" ]; then cp "$h" "$HOME/.rustup/update-hashes/"; fi; done; ` +
+	`for b in "$l"cargo/bin/*; do [ -e "$b" ] || continue; mkdir -p "$HOME/.cargo/bin"; [ -e "$HOME/.cargo/bin/${b##*/}" ] || ln -s "$b" "$HOME/.cargo/bin/"; done; ` +
+	`for v in "$l"toolcache/*/*; do [ -d "$v" ] || continue; d="${RUNNER_TOOL_CACHE:-/home/runner/_work/_tool}/$(basename "$(dirname "$v")")"; mkdir -p "$d"; ln -sfn "$v" "$d/"; done; ` +
+	`done; export PATH="$HOME/.cargo/bin:$PATH"; `
+
+// toolLayerPattern is a tool layer's name: its directory, and with dots made dashes its volume's name.
+var toolLayerPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9.-]{0,50}[a-z0-9])?$`)
+
+// toolLayerVolume is the pod volume of a tool layer: a volume name takes no dots.
+func toolLayerVolume(name string) string {
+	return "tool-" + strings.ReplaceAll(name, ".", "-")
+}
+
+// checkToolLayers refuses a name that is no directory name or whose volume another layer's has, and an
+// image not pinned by digest: a tag would let a node keep an old toolchain under the same name.
+func checkToolLayers(layers map[string]string) error {
+	volumes := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(layers)) {
+		if !toolLayerPattern.MatchString(name) {
+			return fmt.Errorf("toolLayers: %q must be lower-case letters, digits, '.' and '-', at most 52 characters", name)
+		}
+		if other, ok := volumes[toolLayerVolume(name)]; ok {
+			return fmt.Errorf("toolLayers: %q and %q differ only in '.' and '-'", other, name)
+		}
+		volumes[toolLayerVolume(name)] = name
+		if !strings.Contains(layers[name], "@sha256:") {
+			return fmt.Errorf("toolLayers: %s's image %q must be pinned by digest (image@sha256:…)", name, layers[name])
+		}
+	}
+	return nil
 }
 
 // blockioPodAnnotation sets the containerd blockio class of every container in a pod (goresctrl's
@@ -786,6 +851,9 @@ func checkPool(a PoolArgs) error {
 	}
 	if a.BlockioClass != nil && !blockioClassPattern.MatchString(*a.BlockioClass) {
 		return fmt.Errorf("pool %s: blockioClass %q must be a class name of letters, digits, '-', '_' and '.', at most 63 characters; leave it out for none", a.ID, *a.BlockioClass)
+	}
+	if err := checkToolLayers(a.ToolLayers); err != nil {
+		return fmt.Errorf("pool %s: %w", a.ID, err)
 	}
 	if a.SwapPerContainer != nil {
 		if _, err := checkSwapPerContainer(*a.SwapPerContainer); err != nil {

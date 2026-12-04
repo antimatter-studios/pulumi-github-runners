@@ -135,6 +135,7 @@ type PoolArgs struct {
 	SwapPerContainer   *string           `pulumi:"swapPerContainer,optional"`
 	Devices            map[string]string `pulumi:"devices,optional"`
 	SupplementalGroups []int             `pulumi:"supplementalGroups,optional"`
+	ToolLayers         map[string]string `pulumi:"toolLayers,optional"`
 
 	// Env is every job's default environment, which a job can override. Its use is telling jobs how
 	// much of the machine to assume: with no CPU limit, nproc and every tool's default parallelism
@@ -240,6 +241,7 @@ func (a *PoolArgs) Annotate(an infer.Annotator) {
 	an.Describe(&a.NodeSelector, "Only nodes with these labels run the pool's runners, e.g. {\"kubernetes.io/hostname\": \"s2\"} for one pool per node, so whatever picks the pool's label (the runner gate) picks the node.")
 	an.Describe(&a.Devices, "Device-plugin resources each runner pod gets, in both the runner and its Docker sidecar (so a pod takes the count twice), e.g. {\"devic.es/fuse\": \"1\"}.")
 	an.Describe(&a.SupplementalGroups, "Groups the runner pod's processes join.")
+	an.Describe(&a.ToolLayers, "Images mounted read-only into the runner and its Docker sidecar at "+toolLayersDir+"/<name>, e.g. {\"rust-1.95.0\": \"ghcr.io/acme/tool-rust@sha256:…\"}: a toolchain every job would otherwise download and unpack is read from the node's image store instead (Kubernetes image volumes: the ImageVolume feature gate on every node, containerd 2.1 or later). A name is lower-case letters, digits, '.' and '-'; an image is pinned by digest. Default: none.")
 	an.Describe(&a.Env, "Every job's default environment, which a job can override, e.g. {GOMAXPROCS: \"2\", CARGO_BUILD_JOBS: \"2\", FLTH_RESOURCE_PROFILE: \"low\"}: with no CPU limit, jobs otherwise size their parallelism to the whole node.")
 	an.Describe(&a.Hook, "What runs before every job's first step.")
 	an.Describe(&a.NetworkPolicy, "Keep runner pods off private addresses.")
