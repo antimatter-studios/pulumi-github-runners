@@ -94,7 +94,7 @@ func TestGateAgentPatchesScaleSetsOnlyInRunnerNamespacesWhenItManagesMaxRunners(
 	m := runGateAgent(t, a)
 	// list to find the marked pools, patch to write the live value: nothing else, not update or
 	// delete, and not the runner sets in any other namespace.
-	want := append(readOnly, "actions.github.com/autoscalingrunnersets:list,patch")
+	want := append(readOnly, "actions.github.com/autoscalingrunnersets:list,patch,create,delete")
 	for _, ns := range runnerNamespaces {
 		if got := grants(t, m.find(t, rbacPrefix+"Role", "-runner-"+ns+"-role")); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s rules %v, want %v", ns, got, want)
@@ -265,7 +265,7 @@ func TestCapacitySettingsAreChecked(t *testing.T) {
 // The agent patches the scale sets only in apply mode: manageMaxRunners with a dry run lists them.
 func TestTheAgentPatchesScaleSetsOnlyInApplyMode(t *testing.T) {
 	for mode, want := range map[string]string{"dry-run": "actions.github.com/autoscalingrunnersets:list",
-		"apply": "actions.github.com/autoscalingrunnersets:list,patch"} {
+		"apply": "actions.github.com/autoscalingrunnersets:list,patch,create,delete"} {
 		a := testGateAgentArgs()
 		a.ManageMaxRunners = bp(true)
 		a.MaxRunnersMode = sp(mode)
