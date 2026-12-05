@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `GateAgent` with `manageMaxRunners` in apply mode may also create and delete AutoscalingRunnerSets in the
+  runner namespaces: the `<pool>-now` scale sets runner-gate asks for when the owner starts a queued job at
+  once (Start now). The agent deletes only the sets it labelled `runner-gate.antimatter-studios.com/now`.
+
 - `GithubRunnerPool.toolLayers`: `~/.cargo/bin/rustup` is now a small wrapper. Asked for a target or component a
   linked toolchain lacks (`rustup target add`, `rustup component add`, `--target`/`--component` of any command),
   it first replaces the link with a writable copy of that toolchain, so the job pays the install it paid before

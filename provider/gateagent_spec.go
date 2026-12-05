@@ -294,10 +294,12 @@ func gateAgentNamespacedRoles(a GateAgentArgs, agentNamespace pulumi.StringInput
 			// list to find the pools marked as the agent's, patch to apply their spec.maxRunners
 			// with its own field manager. Only in the runner namespaces, where the pools' scale sets
 			// are. RBAC cannot narrow patch to the one field; the agent's own code keeps to it.
+			// create and delete: the <pool>-now scale sets the gate asks for when the owner starts a
+			// queued job at once (runner-gate Start now); the agent deletes only sets it labelled.
 			rules = append(rules, &rbacv1.PolicyRuleArgs{
 				ApiGroups: pulumi.ToStringArray([]string{"actions.github.com"}),
 				Resources: pulumi.ToStringArray([]string{"autoscalingrunnersets"}),
-				Verbs:     pulumi.ToStringArray([]string{"list", "patch"}),
+				Verbs:     pulumi.ToStringArray([]string{"list", "patch", "create", "delete"}),
 			})
 		case "dry-run":
 			// A dry run reads the marked pools and their current values, and writes nothing.

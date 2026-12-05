@@ -363,8 +363,10 @@ which grows and shrinks it with the machines' load. Nothing caps it: there is no
 The agent applies `spec.maxRunners` with server-side apply under its own field manager
 (`runner-gate`). Helm last wrote the field, so the agent's first apply has to force ownership. It
 needs `GateAgent.manageMaxRunners: true`: `list` and `patch` on `autoscalingrunnersets` in
-`runnerNamespaces` only, and `patch` only in `apply` mode. RBAC cannot narrow `patch` to one field; the
-agent's code writes `spec.maxRunners` alone. Both are off by default, and without them Pulumi owns
+`runnerNamespaces` only, and `patch`, `create` and `delete` only in `apply` mode. RBAC cannot narrow
+`patch` to one field; the agent's code writes `spec.maxRunners` alone. `create` and `delete` are for the
+gate's Start now sets (`<pool>-now`): copies of a pool's set, made for one started job and deleted once it
+has run; the agent deletes only sets carrying the `runner-gate.antimatter-studios.com/now` label. Both are off by default, and without them Pulumi owns
 `maxRunners` as before.
 
 The agent follows the probes' slots, so it needs `probe.enabled`. The probe lists the scale sets

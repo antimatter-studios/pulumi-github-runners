@@ -309,7 +309,7 @@ check_deployed() {
   pass "agent service account has exactly its three bindings"
   expect_rules role runner-gate-agent-listener arc-systems "$(rule "" pods list)"
   local runner_rules=("$(rule "" pods list)" "$(rule metrics.k8s.io pods list)" "$(rule actions.github.com ephemeralrunners list)")
-  if [ "$manage_max_runners" = true ]; then runner_rules+=("$(rule actions.github.com autoscalingrunnersets list,patch)"); fi
+  if [ "$manage_max_runners" = true ]; then runner_rules+=("$(rule actions.github.com autoscalingrunnersets list,patch,create,delete)"); fi
   expect_rules role runner-gate-agent-runner arc-runners-it "${runner_rules[@]}"
   expect_rules clusterrole runner-gate-agent "" "$(rule "" nodes list)" "$(rule metrics.k8s.io nodes list)"
 
